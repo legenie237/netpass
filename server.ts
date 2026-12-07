@@ -101,6 +101,11 @@ export interface ResellerRecord {
   base_prices?: Record<string, number>;
   // Quand ces prix de base ont été fixés (07/12) : fixés APRÈS la commission du vendeur, ils passent avant elle
   base_set_at?: number;
+  // Prix fixé pour CETTE personne seulement (07/12, « prix selon le rang ») : passe avant le prix général
+  // et avant la commission, n'est jamais écrasé par « Prix pour tous » ; jamais sous le prix Geny.
+  specific_prices?: Record<string, number>;
+  // Prix client choisi par le revendeur ou distributeur lui-même (jamais sous ce qu'il paie)
+  own_prices?: Record<string, number>;
   // Réglages de son bot WhatsApp (lien Netpass)
   bot?: BotSettings;
   // Son propre numéro WhatsApp (option), identifiants Meta chiffrés
@@ -344,6 +349,11 @@ interface PriceGrid {
   my_part?: number; // « Ma part par forfait » choisie par le vendeur (F)
 }
 
+function prixPropres(m: any): Record<string, number> {
+  const r: Record<string, number> = {};
+  for (const [k, v] of Object.entries<any>(m || {})) if (typeof v === 'number' && v > 0) r[String(k).slice(0, 64)] = Math.round(v);
+  return r;
+}
 function hydratePriceGrids(raw: any): Record<string, PriceGrid> {
   const out: Record<string, PriceGrid> = {};
   if (!raw || typeof raw !== 'object') return out;
@@ -501,6 +511,8 @@ function hydrateStoreFromDisk(): StoreData {
               ? { base_prices: v.base_prices }
               : {}),
             ...(Number(v.base_set_at) > 0 ? { base_set_at: Number(v.base_set_at) } : {}),
+            ...(v.specific_prices && typeof v.specific_prices === 'object' && !Array.isArray(v.specific_prices) ? { specific_prices: prixPropres(v.specific_prices) } : {}),
+            ...(v.own_prices && typeof v.own_prices === 'object' && !Array.isArray(v.own_prices) && Object.keys(v.own_prices).length ? { own_prices: prixPropres(v.own_prices) } : {}),
             ...(hydrateBot(v.bot) ? { bot: hydrateBot(v.bot) } : {}),
             ...(hydrateWhatsApp(v.wa_own) ? { wa_own: hydrateWhatsApp(v.wa_own) } : {}),
           };
@@ -1058,9 +1070,27 @@ function ownRawPrice(r: ResellerRecord, plan: any): number {
 }
 function hasExplicitBase(r: ResellerRecord | null | undefined, plan: any): boolean {
   if (!r) return false;
+  if (hasSpecificBase(r, plan)) return true;
   const { minP, maxP } = planBounds(plan);
   const b = r.base_prices?.[plan.id];
   return typeof b === 'number' && b >= minP && b <= maxP;
+}
+// Prix fixé pour cette personne seulement (prioritaire sur le prix général et la commission)
+function hasSpecificBase(r: ResellerRecord | null | undefined, plan: any): boolean {
+  if (!r) return false;
+  const { minP, maxP } = planBounds(plan);
+  const b = r.specific_prices?.[plan.id];
+  return typeof b === 'number' && b >= minP && b <= maxP;
+}
+// Prix de base fixé (prix pour lui d'abord, sinon prix général appliqué) ; à n'appeler que si hasExplicitBase
+function explicitBase(r: ResellerRecord, plan: any): number {
+  return Math.round(hasSpecificBase(r, plan) ? r.specific_prices![plan.id] : r.base_prices![plan.id]);
+}
+// Prix client choisi par le revendeur lui-même (null = pas choisi ou hors limites)
+function ownSellPrice(r: ResellerRecord, plan: any): number | null {
+  const { minP, maxP } = planBounds(plan);
+  const v = r.own_prices?.[plan.id];
+  return typeof v === 'number' && v >= minP && v <= maxP ? Math.round(v) : null;
 }
 // Commission fixe du vendeur sur ce forfait (null = pas réglée : on garde l'ancien calcul)
 function vendorCommission(store: StoreData, owner: string | null | undefined, plan: any): number | null {
@@ -1085,15 +1115,17 @@ function resellerBasePrice(store: StoreData, r: ResellerRecord | null | undefine
   if (r.promoted && !r.parent) {
     const floor = supplierPrice(store, r.owner, plan);
     if (floor !== null) {
+      // Prix fixé pour lui seulement : toujours appliqué (jamais sous le prix Geny), la commission ne l'annule pas
+      if (hasSpecificBase(r, plan)) return Math.min(Math.max(explicitBase(r, plan), Math.round(Number(plan.wholesale_price) || 0)), maxP);
       // Prix fixé par le vendeur pour CE distributeur après avoir réglé sa commission : c'est son choix, il passe avant
       // (07/12 : avant, un prix plus bas que « prix Geny + commission » était enregistré mais jamais appliqué).
       const fixeApres = hasExplicitBase(r, plan) && (r.base_set_at || 0) >= (store.commissions?.[r.owner || '']?.updated_at || 0);
-      if (fixeApres) return Math.min(Math.max(Math.round(r.base_prices![plan.id]), Math.round(Number(plan.wholesale_price) || 0)), maxP);
-      return Math.min(Math.max(hasExplicitBase(r, plan) ? Math.round(r.base_prices![plan.id]) : floor, floor), maxP);
+      if (fixeApres) return Math.min(Math.max(explicitBase(r, plan), Math.round(Number(plan.wholesale_price) || 0)), maxP);
+      return Math.min(Math.max(hasExplicitBase(r, plan) ? explicitBase(r, plan) : floor, floor), maxP);
     }
   }
   const parentBase = r.parent && depth < 3 ? resellerBasePrice(store, store.resellers[r.parent], plan, depth + 1) : 0;
-  const b = hasExplicitBase(r, plan) ? Math.round(r.base_prices![plan.id]) : ownRawPrice(r, plan);
+  const b = hasExplicitBase(r, plan) ? explicitBase(r, plan) : ownRawPrice(r, plan);
   return Math.min(Math.max(b, parentBase), maxP);
 }
 function resellerPlanPrice(store: StoreData, r: ResellerRecord | null | undefined, plan: any): number {
@@ -1101,9 +1133,13 @@ function resellerPlanPrice(store: StoreData, r: ResellerRecord | null | undefine
   if (isFree) return 0;
   const { def, maxP } = planBounds(plan);
   if (!r) return def;
-  // Revendeur simple : il paie seulement le forfait (prix fixé par son vendeur ou son distributeur), sans gain
-  if (!r.promoted) return Math.min(resellerBasePrice(store, r, plan), maxP);
-  return Math.min(Math.max(ownRawPrice(r, plan), resellerBasePrice(store, r, plan)), maxP);
+  const base = resellerBasePrice(store, r, plan);
+  // Son propre prix client (07/12) : jamais sous ce qu'il paie ; l'écart est son gain
+  const mien = ownSellPrice(r, plan);
+  if (mien !== null) return Math.min(Math.max(mien, base), maxP);
+  // Revendeur simple sans prix à lui : il vend au prix fixé par son vendeur ou son distributeur, sans gain
+  if (!r.promoted) return Math.min(base, maxP);
+  return Math.min(Math.max(ownRawPrice(r, plan), base), maxP);
 }
 // Découpe d'une vente réussie en parts qui s'additionnent exactement au prix payé par le client
 function splitOrder(store: StoreData, o: StoredOrder): OrderPart[] {
@@ -2428,12 +2464,14 @@ app.get('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) =
         return {
           id: p.id,
           name: p.name,
-          min: minP,
+          min: Math.max(minP, base),
           max: maxP,
           base,
           price: sell,
           gain: Math.max(0, sell - base),
-          editable: Boolean(me.promoted) && hasExplicitBase(me, p),
+          mine: ownSellPrice(me, p) !== null,
+          usual: resellerPlanPrice(store, { ...me, own_prices: {} }, p),
+          editable: true,
         };
       });
     return res.json({ plans, distributor: Boolean(me.promoted) });
@@ -2447,8 +2485,8 @@ app.put('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) =
   const store = getStore();
   const me = session.role === 'reseller' ? store.resellers[session.login] : null;
   if (!me) return res.status(403).json({ error: 'Réservé aux revendeurs.', code: 'forbidden' });
-  if (!me.promoted) return res.status(403).json({ error: 'Seuls les distributeurs fixent leur prix client.', code: 'not_distributor' });
-  const raw = req.body?.custom_prices;
+  // 07/12 : distributeurs ET revendeurs simples fixent leur prix client (jamais sous ce qu'ils paient)
+  const raw = req.body?.own_prices ?? req.body?.custom_prices;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return res.status(400).json({ error: 'Prix manquants.' });
   }
@@ -2458,19 +2496,20 @@ app.put('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) =
   } catch {
     return res.status(502).json({ error: 'Catalogue momentanément indisponible, réessayez.', code: 'upstream_unavailable' });
   }
-  // Le revendeur ne change que les forfaits qui ont un prix de base ; les autres restent fixés par son vendeur
+  // Forfaits envoyés : un prix = son prix ; vide = il reprend le prix habituel
   const editable: Record<string, any> = {};
   for (const p of livePlans) {
-    if (hasExplicitBase(me, p) && Object.prototype.hasOwnProperty.call(raw, p.id)) editable[p.id] = raw[p.id];
+    if (Object.prototype.hasOwnProperty.call(raw, p.id)) editable[p.id] = raw[p.id];
   }
   const { prices, error } = await sanitizeCustomPrices(editable, (req as any).api, (plan: any) => resellerBasePrice(store, me, plan));
   if (error) return res.status(422).json({ error, code: 'invalid_custom_price' });
   const next: Record<string, number> = {};
-  for (const [k, v] of Object.entries(me.custom_prices || {})) {
+  for (const [k, v] of Object.entries(me.own_prices || {})) {
     if (!Object.prototype.hasOwnProperty.call(editable, k)) next[k] = v;
   }
   Object.assign(next, prices);
-  me.custom_prices = next;
+  if (Object.keys(next).length) me.own_prices = next;
+  else delete me.own_prices;
   saveStore(store);
   return res.json({ ok: true });
 });
@@ -2615,6 +2654,42 @@ app.get(['/api/v1/portal/admin/withdrawals', '/api/v1/vendor/withdrawals'], requ
 // 06/12 : les sous-distributeurs n'existent plus. Au démarrage, chaque sous-distributeur (et chaque revendeur
 // d'un sous-distributeur) devient revendeur direct de son vendeur. Les ventes passées et leurs parts ne changent pas :
 // un gain pas encore retiré reste retirable (page Argent). Sans effet une fois fait.
+// 07/12 « prix selon le rang » : les prix déjà fixés pour UNE personne (différents du prix général) deviennent
+// des « prix pour lui » que « Prix pour tous » n'écrase plus. Rien ne change dans les prix appliqués aujourd'hui.
+// Une seule fois par compte (specific_prices présent = déjà fait).
+function prixSelonRang() {
+  const store = getStore();
+  let comptes = 0;
+  let prix = 0;
+  let vus = 0;
+  for (const r of Object.values(store.resellers)) {
+    if (r.specific_prices) continue;
+    vus++;
+    const g = store.priceGrids?.[`${r.owner || ''}|${r.parent || ''}`];
+    const com = store.commissions?.[r.owner || ''];
+    // Distributeur dont le prix a été fixé AVANT la commission : ce prix est ignoré aujourd'hui, on le laisse tel quel
+    const ignoreParCommission = Boolean(r.promoted && !r.parent && com && (r.base_set_at || 0) < (com.updated_at || 0));
+    const spec: Record<string, number> = {};
+    if (!ignoreParCommission) {
+      for (const [k, v] of Object.entries(r.base_prices || {})) {
+        if (typeof v !== 'number') continue;
+        if (!g || g.base_prices[k] !== v) {
+          spec[k] = v;
+          delete r.base_prices![k];
+        }
+      }
+      if (r.base_prices && !Object.keys(r.base_prices).length) delete r.base_prices;
+    }
+    r.specific_prices = spec;
+    if (Object.keys(spec).length) {
+      comptes++;
+      prix += Object.keys(spec).length;
+    }
+  }
+  if (!vus) return;
+  saveStore(store, true);
+  console.log(`[prix] ${comptes} comptes avec des prix rien qu'à eux (${prix} prix) gardés à part du prix général`);
+}
 function plusDeSousDistributeurs() {
   const store = getStore();
   const niveau = new Map(Object.values(store.resellers).map((r) => [r.login, resellerLevel(store, r)]));
@@ -4094,6 +4169,19 @@ function scopedReseller(store: StoreData, req: express.Request, login: string): 
 function priceGridKey(req: express.Request): string {
   return `${managerOwner(req) || ''}|${managerParent(req) || ''}`;
 }
+// 07/12 : un prix général par rang (distributeurs / revendeurs simples). Sans rang : ancienne grille commune.
+type Rang = 'distrib' | 'simple';
+function rangDe(req: express.Request): Rang | null {
+  const v = String(req.query?.rang || req.body?.rang || '');
+  return v === 'distrib' || v === 'simple' ? v : null;
+}
+function rangDuCompte(r: ResellerRecord): Rang {
+  return r.promoted ? 'distrib' : 'simple';
+}
+// Grille qui s'applique à un rang : la sienne si elle existe, sinon l'ancienne grille commune
+function grilleDuRang(store: StoreData, cle: string, rang: Rang): PriceGrid | undefined {
+  return store.priceGrids?.[`${cle}|${rang}`] || store.priceGrids?.[cle];
+}
 function directResellers(store: StoreData, req: express.Request): ResellerRecord[] {
   const owner = managerOwner(req);
   const parent = managerParent(req);
@@ -4127,13 +4215,15 @@ async function gridWarnings(store: StoreData, req: express.Request) {
 }
 app.get(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, async (req, res) => {
   const store = getStore();
-  const g = store.priceGrids?.[priceGridKey(req)];
+  const rang = rangDe(req);
+  const g = rang ? grilleDuRang(store, priceGridKey(req), rang) : store.priceGrids?.[priceGridKey(req)];
   return res.json({
+    rang,
     custom_prices: g?.custom_prices || {},
     base_prices: g?.base_prices || {},
     my_part: g?.my_part || null,
     updated_at: g?.updated_at || null,
-    resellers: directResellers(store, req).length,
+    resellers: directResellers(store, req).filter((r) => !rang || rangDuCompte(r) === rang).length,
     warnings: await gridWarnings(store, req),
   });
 });
@@ -4154,24 +4244,30 @@ app.put(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, async (req, res)
     }
   }
   const store = getStore();
+  const rang = rangDe(req);
   // « Choisir des revendeurs » : seulement ceux cochés (parmi les siens), sans toucher aux prix des futurs revendeurs
   const picked = Array.isArray(req.body?.logins) ? new Set(req.body.logins.map((l: unknown) => String(l).toLowerCase())) : null;
-  const targets = directResellers(store, req).filter((r) => !picked || picked.has(r.login));
+  const targets = directResellers(store, req).filter((r) => (picked ? picked.has(r.login) : !rang || rangDuCompte(r) === rang));
   if (picked && !targets.length) return res.status(400).json({ error: 'Choisissez au moins un revendeur.', code: 'no_reseller' });
   for (const r of targets) {
     r.custom_prices = { ...(r.custom_prices || {}), ...c.prices };
-    if (Object.keys(b.prices).length) {
+    if (!Object.keys(b.prices).length) continue;
+    if (picked) {
+      // Revendeurs cochés : c'est un prix rien qu'à eux (le prix général ne l'écrasera plus)
+      r.specific_prices = { ...(r.specific_prices || {}), ...b.prices };
+    } else {
+      // Prix général : il ne touche pas aux prix fixés pour une personne précise
       r.base_prices = { ...(r.base_prices || {}), ...b.prices };
-      r.base_set_at = Math.floor(Date.now() / 1000);
     }
+    r.base_set_at = Math.floor(Date.now() / 1000);
   }
   if (picked) {
     saveStore(store);
     return res.json({ ok: true, updated: targets.length, picked: true });
   }
   if (!store.priceGrids) store.priceGrids = {};
-  const key = priceGridKey(req);
-  const prev = store.priceGrids[key];
+  const key = rang ? `${priceGridKey(req)}|${rang}` : priceGridKey(req);
+  const prev = store.priceGrids[key] || (rang ? store.priceGrids[priceGridKey(req)] : undefined);
   store.priceGrids[key] = {
     custom_prices: { ...(prev?.custom_prices || {}), ...c.prices },
     base_prices: { ...(prev?.base_prices || {}), ...b.prices },
@@ -4552,9 +4648,10 @@ app.get(['/api/v1/portal/admin/resellers/:login/prices', '/api/v1/vendor/reselle
     return res.status(503).json({ error: 'Catalogue momentanément indisponible, réessayez.' });
   }
   const parent = managerParent(req);
+  // Prix général de son rang = son prix sans le prix fixé pour lui seul
   const sansPerso = (p: any): ResellerRecord => {
-    const copy = { ...r, base_prices: { ...(r.base_prices || {}) } };
-    delete copy.base_prices[p.id];
+    const copy = { ...r, specific_prices: { ...(r.specific_prices || {}) } };
+    delete copy.specific_prices[p.id];
     return copy;
   };
   return res.json({
@@ -4573,7 +4670,7 @@ app.get(['/api/v1/portal/admin/resellers/:login/prices', '/api/v1/vendor/reselle
         max: maxP,
         general: resellerBasePrice(store, sansPerso(p), p),
         price,
-        custom: hasExplicitBase(r, p),
+        custom: hasSpecificBase(r, p),
         my_gain: Math.max(0, price - myCost),
         sells_at: r.promoted ? resellerPlanPrice(store, r, p) : price,
       };
@@ -4839,7 +4936,7 @@ app.post(['/api/v1/portal/admin/resellers', '/api/v1/vendor/resellers', '/api/v1
   }
 
   // Prix communs (« Prix pour tous ») appliqués d'office au nouveau revendeur
-  const grid = store.priceGrids?.[priceGridKey(req)];
+  const grid = grilleDuRang(store, priceGridKey(req), req.body?.promoted === true ? 'distrib' : 'simple');
   const gridCustom = grid && !Object.keys(sanitizedPrices).length ? { ...grid.custom_prices } : null;
   const gridBase = grid && Object.keys(grid.base_prices).length ? { ...grid.base_prices } : null;
 
@@ -4857,6 +4954,7 @@ app.post(['/api/v1/portal/admin/resellers', '/api/v1/vendor/resellers', '/api/v1
     },
     custom_prices: gridCustom || sanitizedPrices,
     ...(gridBase ? { base_prices: gridBase, base_set_at: grid!.updated_at || 0 } : {}),
+    specific_prices: {},
     notes: notes.slice(0, 200),
     created_at: Math.floor(Date.now() / 1000),
     last_login_at: null,
@@ -4910,13 +5008,9 @@ app.put(['/api/v1/portal/admin/resellers/:login', '/api/v1/vendor/resellers/:log
     if (baseError) {
       return res.status(422).json({ error: baseError, code: 'invalid_base_price' });
     }
-    if (Object.keys(sanitizedBase).length) {
-      rec.base_prices = sanitizedBase;
-      rec.base_set_at = Math.floor(Date.now() / 1000);
-    } else {
-      delete rec.base_prices;
-      delete rec.base_set_at;
-    }
+    // 07/12 : ce sont ses prix à lui seul (vide = il reprend le prix général de son rang)
+    rec.specific_prices = sanitizedBase;
+    rec.base_set_at = Math.floor(Date.now() / 1000);
   }
 
   if (req.body?.payment_phones && typeof req.body.payment_phones === 'object') {
@@ -4971,8 +5065,17 @@ app.put(['/api/v1/portal/admin/resellers/:login', '/api/v1/vendor/resellers/:log
         code: 'has_children',
       });
     }
+    const avant = Boolean(rec.promoted);
     if (req.body.promoted) rec.promoted = true;
     else delete rec.promoted;
+    // Changement de rang : il prend le prix général de son nouveau rang (ses prix à lui restent)
+    if (avant !== Boolean(rec.promoted)) {
+      const g = store.priceGrids?.[`${priceGridKey(req)}|${rangDuCompte(rec)}`];
+      if (g && Object.keys(g.base_prices).length) {
+        rec.base_prices = { ...g.base_prices };
+        rec.base_set_at = Math.floor(Date.now() / 1000);
+      }
+    }
   }
   if (req.body?.modes && typeof req.body.modes === 'object') {
     rec.modes = {
@@ -8274,6 +8377,7 @@ async function startServer() {
   });
 
   plusDeSousDistributeurs();
+  prixSelonRang();
   setTimeout(() => void controlerTousLesWebhooks('démarrage').catch((e) => console.warn('[webhooks] contrôle :', e?.message || e)), 20_000);
   const webhooksTimer = setInterval(() => void controlerTousLesWebhooks('toutes les 6 h').catch(() => undefined), 6 * 3600_000);
   webhooksTimer.unref?.();

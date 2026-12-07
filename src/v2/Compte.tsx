@@ -91,7 +91,7 @@ function ChoixTheme() {
   );
 }
 
-const ICONE = { geny: 'gear', bot: 'phone', argent: 'wallet', cle: 'gear', prix: 'list', annonces: 'share' } as const;
+const ICONE = { geny: 'gear', bot: 'phone', argent: 'wallet', cle: 'gear', prix: 'list', mesprix: 'wallet', annonces: 'share' } as const;
 
 function Ligne({ icon, titre, sous, onClick }: { icon: 'wallet' | 'gear' | 'phone' | 'list' | 'share' | 'search'; titre: string; sous?: string; onClick: () => void }) {
   return (

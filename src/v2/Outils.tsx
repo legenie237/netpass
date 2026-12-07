@@ -16,9 +16,10 @@ const VendorWebhookCard = lazy(() => import('../components/VendorWebhookCard').t
 const BulkPricesPanel = lazy(() => import('../components/BulkPricesPanel').then((m) => ({ default: m.BulkPricesPanel })));
 const EspaceApi = lazy(() => import('./EspaceApi').then((m) => ({ default: m.EspaceApi })));
 const VerifierCode = lazy(() => import('./EspaceApi').then((m) => ({ default: m.VerifierCode })));
+const MesPrix = lazy(() => import('./MesPrix').then((m) => ({ default: m.MesPrix })));
 const AnnouncePanel = lazy(() => import('../components/AnnouncePanel').then((m) => ({ default: m.AnnouncePanel })));
 
-export type OutilId = 'geny' | 'bot' | 'argent' | 'cle' | 'prix' | 'annonces';
+export type OutilId = 'geny' | 'bot' | 'argent' | 'cle' | 'prix' | 'mesprix' | 'annonces';
 
 export interface Outil {
   id: OutilId;
@@ -45,13 +46,15 @@ export function outilsDe(me: PortalMe): Outil[] {
       { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
+  const mesPrix: Outil = { id: 'mesprix', titre: 'Mes prix de vente', sous: 'Le prix que paient mes clients, et mon gain' };
   if (me.promoted)
     return [
+      mesPrix,
       bot,
       { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
-  return [bot];
+  return [mesPrix, bot];
 }
 
 function contenu(me: PortalMe, id: OutilId, onRefresh: () => void) {
@@ -92,6 +95,8 @@ function contenu(me: PortalMe, id: OutilId, onRefresh: () => void) {
           <VendorWebhookCard lang="fr" keyConfigured={Boolean(me.vendor_key_configured)} />
         </>
       );
+    case 'mesprix':
+      return <MesPrix />;
     case 'prix':
       return <BulkPricesPanel lang="fr" base={base} promoted={me.role === 'reseller'} />;
     case 'annonces':

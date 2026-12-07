@@ -75,7 +75,7 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-[13px] text-slate-600">
-        Prix que <b>{nom}</b> paie pour chaque forfait, rien que pour lui. Laissez vide pour garder le prix général.
+        Prix que <b>{nom}</b> paie pour chaque forfait, rien que pour lui. Laissez vide pour garder le prix général de son rang. Ce prix reste en place même si vous changez le prix général ou votre commission.
       </p>
       {lignes.map((p) => {
         const v = saisie[p.id] ?? '';
