@@ -12,6 +12,7 @@ interface Pick {
   parent?: string | null;
 }
 type Kind = 'all' | 'simple' | 'promoted';
+type Who = 'all' | 'distrib' | 'simple' | 'pick';
 
 // « Prix pour tous » : prix Geny + ma part + part du revendeur, appliqué à tous ses revendeurs (et aux futurs)
 export function BulkPricesPanel({
@@ -38,7 +39,8 @@ export function BulkPricesPanel({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // Pour qui : tous (et les futurs) ou seulement les revendeurs cochés
-  const [who, setWho] = useState<'all' | 'pick'>('all');
+  // 07/12 : un prix général par rang (vendeur/admin) : distributeurs ou revendeurs simples
+  const [who, setWho] = useState<Who>(promoted ? 'all' : 'distrib');
   const [people, setPeople] = useState<Pick[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [q, setQ] = useState('');
@@ -56,9 +58,10 @@ export function BulkPricesPanel({
   const cost = costOf(myBase);
   const floor = (p: PartPlan) => (promoted ? myBase[p.id] : undefined);
 
-  async function load() {
+  const rangQS = (w: Who) => (w === 'distrib' || w === 'simple' ? `?rang=${w}` : '');
+  async function load(w: Who = who) {
     const [g, c, a, l] = await Promise.all([
-      fetch(url)
+      fetch(url + rangQS(w))
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
       fetch('/api/shop/catalog')
@@ -126,6 +129,7 @@ export function BulkPricesPanel({
             ? { base_prices: b, logins: picked }
             : {
                 base_prices: b,
+                ...(who === 'distrib' || who === 'simple' ? { rang: who } : {}),
                 ...(Number(me) > 0 ? { my_part: Number(me) } : {}),
               }
         ),
@@ -156,7 +160,7 @@ export function BulkPricesPanel({
   const names = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(', ')}…` : l.join(', '));
   const ex = plans?.find((p) => cost(p) !== null && parts[p.id]);
   const exR = ex ? computePrices(ex, cost(ex)!, Number(parts[ex.id].me) || 0, 0, floor(ex)) : null;
-  const ready = Object.values(parts).some((v) => v.me !== '') && (who === 'all' || picked.length > 0);
+  const ready = Object.values(parts).some((v) => v.me !== '') && (who !== 'pick' || picked.length > 0);
   const n = who === 'pick' ? picked.length : count;
   const qq = q.trim().toLowerCase();
   const shown = people.filter(
@@ -209,7 +213,7 @@ export function BulkPricesPanel({
                   'Choose what you earn on top of your price. Your resellers pay this price for each plan.'
                 )
               : t(
-                  'Choisissez ce que vous gagnez en plus du prix Geny. Vos revendeurs paient ce prix ; vos distributeurs fixent en plus leur propre prix client.',
+                  'Choisissez ce que vous gagnez en plus du prix Geny, avec un prix pour vos distributeurs et un autre pour vos revendeurs simples. Chacun fixe ensuite son propre prix client.',
                   'Choose what you earn on top of the Geny price. Your resellers pay this price; your distributors also set their own customer price.'
                 )}
           </div>
@@ -231,7 +235,7 @@ export function BulkPricesPanel({
           <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
           <span>
             {t(
-              `${warn.zero_them.length} distributeur(s) ne gagnent rien sur au moins un forfait (${names(warn.zero_them)}) : leur prix client est égal à ce qu’ils paient. Dites-leur de monter leur prix dans « Mon argent ».`,
+              `${warn.zero_them.length} distributeur(s) ne gagnent rien sur au moins un forfait (${names(warn.zero_them)}) : leur prix client est égal à ce qu’ils paient. Dites-leur de monter leur prix dans Compte › « Mes prix de vente ».`,
               `${warn.zero_them.length} reseller(s) earn nothing on at least one plan (${names(warn.zero_them)}): their customer price equals what they pay. Ask them to raise it in “My money”.`
             )}
           </span>
@@ -258,29 +262,40 @@ export function BulkPricesPanel({
               </div>
               <div className="text-[#9FC0C0]">
                 {promoted
-                  ? t('Vos revendeurs paient ce prix, sans gain de leur côté.', 'Your resellers pay this price, with no earnings on their side.')
+                  ? t('Vos revendeurs paient ce prix. Ils peuvent vendre plus cher et garder la différence.', 'Your resellers pay this price. They can sell higher and keep the difference.')
                   : t(
-                      'Un revendeur simple paie ce prix. Un distributeur choisit lui-même son prix client et garde la différence.',
+                      'Il paie ce prix. Il peut choisir un prix client plus haut et garder la différence. Un prix fixé pour une personne précise (fiche du revendeur) passe toujours avant.',
                       'A simple reseller pays this price. A distributor chooses their own customer price and keeps the difference.'
                     )}
               </div>
             </div>
           )}
-          {people.length > 0 && (
+          {(people.length > 0 || !promoted) && (
             <div className="space-y-2">
               <div className="text-[11px] text-[#9FC0C0]">{t('Pour qui ?', 'For whom?')}</div>
               <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  aria-pressed={who === 'all'}
-                  onClick={() => {
-                    setWho('all');
-                    setConfirm(false);
-                  }}
-                  className={chip(who === 'all')}
-                >
-                  {t('Tous mes revendeurs', 'All my resellers')}
-                </button>
+                {(promoted
+                  ? ([['all', t('Tous mes revendeurs', 'All my resellers')]] as [Who, string][])
+                  : ([
+                      ['distrib', t('Mes distributeurs', 'My distributors')],
+                      ['simple', t('Mes revendeurs simples', 'My simple resellers')],
+                    ] as [Who, string][])
+                ).map(([w, label]) => (
+                  <button
+                    key={w}
+                    type="button"
+                    aria-pressed={who === w}
+                    onClick={() => {
+                      setWho(w);
+                      setConfirm(false);
+                      setMsg(null);
+                      load(w);
+                    }}
+                    className={chip(who === w)}
+                  >
+                    {label}
+                  </button>
+                ))}
                 <button
                   type="button"
                   aria-pressed={who === 'pick'}
@@ -290,7 +305,7 @@ export function BulkPricesPanel({
                   }}
                   className={chip(who === 'pick')}
                 >
-                  {t('Choisir des revendeurs', 'Pick resellers')}
+                  {t('Choisir des personnes', 'Pick people')}
                 </button>
               </div>
               {who === 'pick' && (
@@ -378,7 +393,7 @@ export function BulkPricesPanel({
                   </div>
                   <p className="text-[11px] text-[#5E8585]">
                     {t(
-                      'Seuls les revendeurs cochés changent. Les autres et les futurs revendeurs gardent leurs prix.',
+                      'Prix rien qu’à eux : seuls les revendeurs cochés changent, et le prix général ne l’écrasera plus.',
                       'Only checked resellers change. Others and future resellers keep their prices.'
                     )}
                   </p>
@@ -400,7 +415,11 @@ export function BulkPricesPanel({
                   ? t(`Confirmer : appliquer à ${n} revendeur(s)`, `Confirm: apply to ${n} reseller(s)`)
                   : who === 'pick'
                     ? t(`Appliquer aux ${n} revendeur(s) choisi(s)`, `Apply to the ${n} picked reseller(s)`)
-                    : t(`Appliquer à mes ${count} revendeur(s)`, `Apply to my ${count} reseller(s)`)}
+                    : who === 'distrib'
+                      ? t(`Appliquer à mes ${count} distributeur(s)`, `Apply to my ${count} distributor(s)`)
+                      : who === 'simple'
+                        ? t(`Appliquer à mes ${count} revendeur(s) simple(s)`, `Apply to my ${count} simple reseller(s)`)
+                        : t(`Appliquer à mes ${count} revendeur(s)`, `Apply to my ${count} reseller(s)`)}
           </button>
           {msg && <p className={`text-xs rounded-lg px-3 py-2 ${msg.ok ? 'bg-[#4ADE80]/10 text-[#7FE8A8]' : 'bg-[#D92D20]/15 text-[#FF8A8A]'}`}>{msg.text}</p>}
           <button
