@@ -2441,12 +2441,167 @@ app.get('/api/v1/codes', requireAuth, (req, res) => {
   });
 });
 
+// ── 07/12 : toutes les transactions de MON réseau (ventes + retraits), sans cloisonnement interne ──
+// Admin : son réseau (comptes sans vendeur). Vendeur : le sien. Les ventes des revendeurs des distributeurs sont incluses.
+app.get(['/api/v1/portal/admin/transactions', '/api/v1/vendor/transactions'], requireAuth, requireWithdrawalManager, (req, res) => {
+  const session: SessionRecord = (req as any).session;
+  const owner = managerOwner(req);
+  const store = getStore();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const q = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
+  const qDigits = q.replace(/\D/g, '').replace(/^(?:00)?237/, '');
+  const qCode = q.replace(/[^a-z0-9]/g, '');
+  const type = String(req.query.type || '');
+  const status = String(req.query.status || '');
+  const who = String(req.query.who || '').trim().toLowerCase();
+  const days = Number(req.query.days) || 0;
+  const jour = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+  const from = jour(req.query.from);
+  const to = jour(req.query.to);
+  const exporter = req.query.export === '1';
+  const limit = exporter ? 10000 : Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+  const offset = exporter ? 0 : Math.max(0, Number(req.query.offset) || 0);
+  const nom = (l: string | null | undefined) => (!l ? '' : l === session.login ? 'Moi' : store.resellers[l]?.name || `${l} (supprimé)`);
+  const dansPeriode = (t: number) => {
+    if (days > 0 && t < nowSec - days * 86400) return false;
+    const d = doualaDay(t);
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    return true;
+  };
+  const etat = (s: string) => (s === 'succeeded' || s === 'paid' ? 'succeeded' : s === 'pending' || s === 'sending' ? 'pending' : 'failed');
+  const okStatut = (s: string) => !status || etat(s) === status;
+  type Ligne = {
+    kind: 'vente' | 'retrait';
+    ref: string;
+    at: number;
+    login: string;
+    name: string;
+    via: string;
+    via_name: string;
+    me: boolean;
+    plan: string;
+    phone: string;
+    operator: string;
+    code: string | null;
+    amount: number;
+    status: string;
+    state: string;
+    gain: number;
+    channel?: string;
+    split?: ReturnType<typeof splitFor>;
+    note?: string;
+  };
+  const lignes: Ligne[] = [];
+  if (type !== 'retraits') {
+    for (const o of dashboardOrders(store, session)) {
+      const t = o.created_at || 0;
+      if (!dansPeriode(t) || !okStatut(o.status)) continue;
+      if (who && o.reseller_login !== who && !inNetworkOf(o, who)) continue;
+      if (q) {
+        const code = String(o.code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const phone = String(o.customer?.phone || '');
+        const trouve =
+          (qCode.length >= 3 && code.includes(qCode)) ||
+          (qDigits.length >= 3 && phone.includes(qDigits)) ||
+          String(o.plan_name || '').toLowerCase().includes(q) ||
+          o.reseller_login.includes(q) ||
+          String(store.resellers[o.reseller_login]?.name || '').toLowerCase().includes(q) ||
+          Boolean(o.upline && (o.upline.includes(q) || String(store.resellers[o.upline]?.name || '').toLowerCase().includes(q))) ||
+          o.order_ref.toLowerCase().includes(q);
+        if (!trouve) continue;
+      }
+      const via = o.upline2 || o.upline || '';
+      lignes.push({
+        kind: 'vente',
+        ref: o.order_ref,
+        at: t,
+        login: o.reseller_login,
+        name: nom(o.reseller_login),
+        via,
+        via_name: nom(via),
+        me: o.reseller_login === session.login,
+        plan: o.plan_name,
+        phone: o.customer?.phone || '',
+        operator: o.customer?.operator || '',
+        code: o.code,
+        amount: Math.round(Number(o.customer_price) || 0),
+        status: o.status,
+        state: etat(o.status),
+        gain: myGainOn(o, session),
+        ...(o.channel === 'whatsapp' ? { channel: 'whatsapp' } : {}),
+      });
+    }
+  }
+  if (type !== 'ventes') {
+    for (const w of Object.values(store.withdrawals || {})) {
+      if ((w.owner || null) !== owner) continue;
+      const t = w.created_at || 0;
+      if (!dansPeriode(t) || !okStatut(w.status)) continue;
+      if (who && w.reseller !== who) continue;
+      if (q) {
+        const trouve =
+          (qDigits.length >= 3 && String(w.phone || '').includes(qDigits)) ||
+          w.reseller.includes(q) ||
+          String(store.resellers[w.reseller]?.name || '').toLowerCase().includes(q) ||
+          w.id.toLowerCase().includes(q);
+        if (!trouve) continue;
+      }
+      const via = store.resellers[w.reseller]?.parent || '';
+      lignes.push({
+        kind: 'retrait',
+        ref: w.id,
+        at: t,
+        login: w.reseller,
+        name: nom(w.reseller),
+        via,
+        via_name: nom(via),
+        me: false,
+        plan: 'Retrait de gains',
+        phone: w.phone || '',
+        operator: w.operator || '',
+        code: null,
+        amount: Math.round(Number(w.amount) || 0),
+        status: w.status,
+        state: etat(w.status),
+        gain: 0,
+        note: w.last_failure || w.note || '',
+      });
+    }
+  }
+  lignes.sort((a, b) => b.at - a.at);
+  const totaux = { ventes: 0, ventes_reussies: 0, encaisse: 0, mes_gains: 0, retraits: 0, retraits_payes: 0, montant_retire: 0 };
+  for (const l of lignes) {
+    if (l.kind === 'vente') {
+      totaux.ventes++;
+      if (l.state === 'succeeded') {
+        totaux.ventes_reussies++;
+        totaux.encaisse += l.amount;
+        totaux.mes_gains += l.gain;
+      }
+    } else {
+      totaux.retraits++;
+      if (l.state === 'succeeded') {
+        totaux.retraits_payes++;
+        totaux.montant_retire += l.amount;
+      }
+    }
+  }
+  const personnes = Object.values(store.resellers)
+    .filter((r) => (r.owner || null) === owner)
+    .map((r) => ({ login: r.login, name: r.name || r.login, distributeur: Boolean(r.promoted), chez: r.parent ? nom(r.parent) : '' }))
+    .sort((a, b) => Number(b.distributeur) - Number(a.distributeur) || a.name.localeCompare(b.name, 'fr'));
+  // Partage de la vente : seulement pour les lignes affichées (pas pour le PDF)
+  const rows = lignes.slice(offset, offset + limit).map((l) => (l.kind === 'vente' && !exporter && store.orders[l.ref] ? { ...l, split: splitFor(store, store.orders[l.ref], session) } : l));
+  return res.json({ total: lignes.length, offset, totaux, rows, personnes });
+});
+
 // ── Netpass 2027 : appareils connectés sur un code vendu (Geny POST /codes/lookup) ──
 app.post('/api/v1/codes/devices', requireAuth, async (req, res) => {
   const session: SessionRecord = (req as any).session;
   const ref = String(req.body?.order_ref || '').slice(0, 64);
   const store = getStore();
-  const o = dashboardOrders(store, session).find((x) => x.order_ref === ref && !networkHidden(session, x));
+  const o = dashboardOrders(store, session).find((x) => x.order_ref === ref); // vendeur/admin : aussi les ventes des revendeurs de ses distributeurs
   if (!o || !o.code) return res.status(404).json({ error: 'Code introuvable.', code: 'not_found' });
   const ctx = o.tenant ? ctxForOwner(o.tenant) : MAIN_CTX;
   if (!ctx?.key) return res.status(409).json({ error: 'Clé API indisponible pour ce code.', code: 'key_missing' });
