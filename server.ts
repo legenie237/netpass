@@ -2511,7 +2511,7 @@ app.get(['/api/v1/portal/admin/transactions', '/api/v1/vendor/transactions'], re
           o.order_ref.toLowerCase().includes(q);
         if (!trouve) continue;
       }
-      const via = o.upline2 || o.upline || '';
+      const via = o.upline || ''; // celui juste au-dessus (distributeur ou sous-distributeur)
       lignes.push({
         kind: 'vente',
         ref: o.order_ref,
