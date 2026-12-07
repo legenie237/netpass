@@ -114,8 +114,97 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
       <Button onClick={enregistrer} loading={busy}>
         Enregistrer ses prix
       </Button>
+      <CopierPrix url={url} nom={nom} />
       <Button kind="secondary" onClick={onFini}>
         Retour
+      </Button>
+    </div>
+  );
+}
+
+// Réutiliser les mêmes prix : copier ce que paie cette personne vers une ou plusieurs autres
+function CopierPrix({ url, nom }: { url: string; nom: string }) {
+  const liste = url.slice(0, url.lastIndexOf('/'));
+  const moi = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1));
+  const [ouvert, setOuvert] = useState(false);
+  const [gens, setGens] = useState<{ login: string; name: string; promoted?: boolean; parent?: string | null }[] | null>(null);
+  const [coches, setCoches] = useState<string[]>([]);
+  const [q, setQ] = useState('');
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function ouvrir() {
+    setOuvert(true);
+    setErr('');
+    setOk('');
+    try {
+      const r = await api<{ resellers: { login: string; name: string; promoted?: boolean; parent?: string | null }[] }>(liste);
+      const distrib = liste.startsWith('/api/v1/reseller/');
+      setGens((r.resellers || []).filter((x) => x.login !== moi && (distrib || !x.parent)));
+    } catch (e: any) {
+      setErr(e.message);
+      setGens([]);
+    }
+  }
+  async function copier() {
+    setErr('');
+    setOk('');
+    setBusy(true);
+    try {
+      const r = await api<{ updated: number }>(`${url}/copy-prices`, { method: 'POST', body: { logins: coches } });
+      setOk(`Mêmes prix que ${nom} mis à ${r.updated} personne(s).`);
+      setCoches([]);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!ouvert)
+    return (
+      <Button kind="secondary" onClick={ouvrir}>
+        Mettre ces prix à d’autres personnes
+      </Button>
+    );
+  const qq = q.trim().toLowerCase();
+  const vus = (gens || []).filter((g) => !qq || g.login.includes(qq) || (g.name || '').toLowerCase().includes(qq));
+  return (
+    <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-3 flex flex-col gap-2">
+      <b className="text-[15px]">Réutiliser les prix de {nom}</b>
+      <p className="m-0 text-[13px] text-slate-600">Cochez une ou plusieurs personnes : elles paieront les mêmes prix que {nom} (enregistrez d’abord ses prix si vous venez de les changer).</p>
+      {gens === null ? (
+        <Spinner />
+      ) : (
+        <>
+          <input className={inputCls} placeholder="Rechercher un nom…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher une personne" />
+          <div className="max-h-64 overflow-y-auto flex flex-col">
+            {vus.length === 0 ? <span className="text-[13px] text-slate-500 py-2">Personne d’autre pour le moment.</span> : null}
+            {vus.map((g) => {
+              const on = coches.includes(g.login);
+              return (
+                <label key={g.login} className="flex items-center gap-2 py-2 border-b border-slate-200 last:border-0 cursor-pointer">
+                  <input type="checkbox" className="w-5 h-5 accent-[#0f766e]" checked={on} onChange={() => setCoches(on ? coches.filter((x) => x !== g.login) : [...coches, g.login])} />
+                  <span className="flex-1 text-[14px]">
+                    {g.name || g.login} <span className="text-slate-500 text-[12px]">@{g.login}</span>
+                  </span>
+                  {g.promoted ? <Chip tone="amber">Distributeur</Chip> : null}
+                </label>
+              );
+            })}
+          </div>
+          {vus.length > 1 ? (
+            <button type="button" className="self-start text-[13px] underline text-[#0f766e]" onClick={() => setCoches(Array.from(new Set([...coches, ...vus.map((g) => g.login)])))}>
+              Tout cocher
+            </button>
+          ) : null}
+        </>
+      )}
+      {err ? <Alert>{err}</Alert> : null}
+      {ok ? <Alert tone="green">{ok}</Alert> : null}
+      <Button onClick={copier} loading={busy} disabled={!coches.length}>
+        {coches.length ? `Mettre ces prix à ${coches.length} personne(s)` : 'Cochez au moins une personne'}
       </Button>
     </div>
   );

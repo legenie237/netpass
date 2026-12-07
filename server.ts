@@ -4635,6 +4635,38 @@ app.get(['/api/v1/portal/admin/resellers', '/api/v1/vendor/resellers', '/api/v1/
 });
 
 // Prix d'un revendeur précis (en dehors du prix général) : ce qu'il paie par forfait, et ce que ça me rapporte
+// 07/12 : réutiliser les mêmes prix : ce que paie cette personne devient le prix « rien qu'à eux » d'une ou plusieurs autres
+app.post(['/api/v1/portal/admin/resellers/:login/copy-prices', '/api/v1/vendor/resellers/:login/copy-prices', '/api/v1/reseller/resellers/:login/copy-prices'], requireAuth, requireResellerManager, async (req, res) => {
+  const store = getStore();
+  const src = scopedReseller(store, req, String(req.params.login || '').trim().toLowerCase());
+  if (!src) return res.status(404).json({ error: 'Revendeur introuvable.' });
+  const logins = Array.isArray(req.body?.logins) ? Array.from(new Set(req.body.logins.map((l: unknown) => String(l).trim().toLowerCase()))).slice(0, 500) : [];
+  const targets = logins.map((l) => scopedReseller(store, req, l as string)).filter((r): r is ResellerRecord => Boolean(r) && r!.login !== src.login);
+  if (!targets.length) return res.status(400).json({ error: 'Choisissez au moins une personne.', code: 'no_reseller' });
+  const ctx = managerCtx(req);
+  if (!ctx) return res.status(409).json({ error: 'Clé API du vendeur absente.', code: 'vendor_key_missing' });
+  let plans: any[] = [];
+  try {
+    plans = ((await getLiveGenyPlans(false, ctx))?.data || []).filter((p: any) => !p.free && Number(p.wholesale_price) > 0);
+  } catch {
+    return res.status(503).json({ error: 'Catalogue momentanément indisponible, réessayez.' });
+  }
+  const floor = managerFloor(req);
+  const prix: Record<string, number> = {};
+  for (const p of plans) {
+    const { minP, maxP } = planBounds(p);
+    const v = resellerBasePrice(store, src, p);
+    if (v >= minP && v <= maxP && (!floor || v >= floor(p))) prix[p.id] = v;
+  }
+  if (!Object.keys(prix).length) return res.status(422).json({ error: 'Aucun prix à copier.', code: 'no_price' });
+  const now = Math.floor(Date.now() / 1000);
+  for (const r of targets) {
+    r.specific_prices = { ...(r.specific_prices || {}), ...prix };
+    r.base_set_at = now;
+  }
+  saveStore(store);
+  return res.json({ ok: true, updated: targets.length, prices: prix });
+});
 app.get(['/api/v1/portal/admin/resellers/:login/prices', '/api/v1/vendor/resellers/:login/prices', '/api/v1/reseller/resellers/:login/prices'], requireAuth, requireResellerManager, async (req, res) => {
   const store = getStore();
   const r = scopedReseller(store, req, String(req.params.login || '').trim().toLowerCase());
