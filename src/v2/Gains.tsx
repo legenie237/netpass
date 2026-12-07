@@ -14,12 +14,16 @@ interface PrixLigne {
   custom: boolean;
   my_gain: number;
   sells_at: number;
+  client_price?: number | null;
+  his_own?: number | null;
 }
 
 // Prix de ce revendeur seulement : vide = prix général
 export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom: string; promoted: boolean; onFini: () => void }) {
   const [lignes, setLignes] = useState<PrixLigne[] | null>(null);
   const [saisie, setSaisie] = useState<Record<string, string>>({});
+  // Distributeur : prix auquel il vend à ses clients (fixé par son vendeur)
+  const [vente, setVente] = useState<Record<string, string>>({});
   const [err, setErr] = useState('');
   const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -32,6 +36,9 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
       const s: Record<string, string> = {};
       for (const p of r.plans) if (p.custom) s[p.id] = String(p.price);
       setSaisie(s);
+      const v: Record<string, string> = {};
+      for (const p of r.plans) if (p.client_price) v[p.id] = String(p.client_price);
+      setVente(v);
     } catch (e: any) {
       setErr(e.message);
       setLignes([]);
@@ -54,9 +61,20 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
       }
       base[p.id] = n;
     }
+    const client: Record<string, number> = {};
+    if (promoted) {
+      for (const p of lignes || []) {
+        const v = (vente[p.id] || '').replace(/\s/g, '');
+        if (!v) continue;
+        const n = Math.round(Number(v));
+        const paie = base[p.id] ?? p.general;
+        if (!Number.isFinite(n) || n < paie || n > p.max) return setErr(`${p.name} : il ne peut pas vendre sous ce qu’il paie (${fcfa(paie)}) ni au-dessus de ${fcfa(p.max)}.`);
+        client[p.id] = n;
+      }
+    }
     setBusy(true);
     try {
-      await api(url, { method: 'PUT', body: { base_prices: base } });
+      await api(url, { method: 'PUT', body: { base_prices: base, ...(promoted ? { custom_prices: client } : {}) } });
       setOk(true);
       await charger();
     } catch (e: any) {
@@ -103,9 +121,25 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
               ) : null}
             </div>
             <span className="text-[12px] text-slate-600">
-              Mon coût {fcfa(p.my_cost)} · <b className="text-[#0f766e]">je gagne {fcfa(gain)}</b>
-              {promoted ? ` · il revend à ${fcfa(Math.max(p.sells_at, prix))}` : ''}
+              Il paie · mon coût {fcfa(p.my_cost)} · <b className="text-[#0f766e]">je gagne {fcfa(gain)}</b>
             </span>
+            {promoted ? (
+              <>
+                <input
+                  className={inputCls}
+                  inputMode="numeric"
+                  placeholder={`Il vend à ${Math.max(p.sells_at, prix)} (actuel)`}
+                  value={vente[p.id] ?? ''}
+                  onChange={(e) => setVente({ ...vente, [p.id]: e.target.value.replace(/[^\d]/g, '') })}
+                  aria-label={`Prix client de ${nom} pour ${p.name}`}
+                />
+                <span className="text-[12px] text-slate-600">
+                  Prix que ses clients paient
+                  {vente[p.id] ? ` · il gagne ${fcfa(Math.max(0, (Math.round(Number(vente[p.id])) || 0) - prix))}` : ''}
+                  {p.his_own ? ` · il avait mis lui-même ${fcfa(p.his_own)} : votre prix le remplace si vous en mettez un` : ''}
+                </span>
+              </>
+            ) : null}
           </div>
         );
       })}

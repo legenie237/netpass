@@ -2471,7 +2471,25 @@ app.get('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) =
   const session: SessionRecord = (req as any).session;
   const store = getStore();
   const me = session.role === 'reseller' ? store.resellers[session.login] : null;
-  if (!me) return res.status(403).json({ error: 'Réservé aux revendeurs.', code: 'forbidden' });
+  if (!me && session.role !== 'vendor' && session.role !== 'admin') return res.status(403).json({ error: 'Accès refusé.', code: 'forbidden' });
+  if (!me) {
+    // Vendeur ou admin : il paie le prix Geny, il choisit son prix client
+    try {
+      const payload = await getLiveGenyPlans(false, (req as any).api);
+      const plans = (payload?.data || [])
+        .filter((p: any) => !(p.free || p.wholesale_price === 0))
+        .map((p: any) => {
+          const { def, minP, maxP } = planBounds(p);
+          const base = Math.round(Number(p.wholesale_price) || 0);
+          const mien = sellerOwnPrice(store, session, p);
+          const sell = mien ?? def;
+          return { id: p.id, name: p.name, min: minP, max: maxP, base, price: sell, gain: Math.max(0, sell - base), mine: mien !== null, usual: def, editable: true };
+        });
+      return res.json({ plans, seller: true });
+    } catch {
+      return res.status(502).json({ error: 'Catalogue momentanément indisponible, réessayez.', code: 'upstream_unavailable' });
+    }
+  }
   try {
     const payload = await getLiveGenyPlans(false, (req as any).api);
     const plans = (payload?.data || [])
@@ -2503,7 +2521,8 @@ app.put('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) =
   const session: SessionRecord = (req as any).session;
   const store = getStore();
   const me = session.role === 'reseller' ? store.resellers[session.login] : null;
-  if (!me) return res.status(403).json({ error: 'Réservé aux revendeurs.', code: 'forbidden' });
+  const botRec = myBotRecord(store, session);
+  if (!me && (!botRec || (session.role !== 'vendor' && session.role !== 'admin'))) return res.status(403).json({ error: 'Accès refusé.', code: 'forbidden' });
   // 07/12 : distributeurs ET revendeurs simples fixent leur prix client (jamais sous ce qu'ils paient)
   const raw = req.body?.own_prices ?? req.body?.custom_prices;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -2520,8 +2539,20 @@ app.put('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) =
   for (const p of livePlans) {
     if (Object.prototype.hasOwnProperty.call(raw, p.id)) editable[p.id] = raw[p.id];
   }
-  const { prices, error } = await sanitizeCustomPrices(editable, (req as any).api, (plan: any) => resellerBasePrice(store, me, plan));
+  const { prices, error } = await sanitizeCustomPrices(editable, (req as any).api, me ? (plan: any) => resellerBasePrice(store, me, plan) : null);
   if (error) return res.status(422).json({ error, code: 'invalid_custom_price' });
+  if (!me) {
+    // Vendeur / admin : ses prix sont ceux du bot (un seul prix, sur le site et dans le bot)
+    const b = botRec!.get();
+    const bp: Record<string, number> = { ...(b.prices || {}) };
+    for (const k of Object.keys(editable)) delete bp[k];
+    Object.assign(bp, prices);
+    botRec!.set({ ...b, prices: bp });
+    saveStore(store);
+    return res.json({ ok: true });
+  }
+  // Son bot suit ce prix (on retire l'ancien prix du bot pour ces forfaits)
+  if (me.bot?.prices) for (const k of Object.keys(editable)) delete me.bot.prices[k];
   const next: Record<string, number> = {};
   for (const [k, v] of Object.entries(me.own_prices || {})) {
     if (!Object.prototype.hasOwnProperty.call(editable, k)) next[k] = v;
@@ -3483,6 +3514,7 @@ app.get('/api/shop/catalog', requireAuth, resolveApiCtx, async (req, res) => {
 
       let priceFcfa = defaultPrice;
       if (!isFree && reseller) priceFcfa = resellerPlanPrice(store, reseller, rp);
+      else if (!isFree) priceFcfa = sellerOwnPrice(store, session, rp) ?? priceFcfa;
 
       const planOut: any = {
         id: rp.id,
@@ -3695,7 +3727,9 @@ app.post('/api/shop/orders', requireAuth, resolveApiCtx, async (req, res) => {
   if (!isFree && mode === 'direct' && plan.customer_price) {
     const minP = Number(plan.customer_price.min);
     const maxP = Number(plan.customer_price.max);
-    if (reseller && (typeof reseller.custom_prices?.[plan.id] === 'number' || reseller.parent || hasExplicitBase(reseller, plan) || (reseller.promoted && supplierPrice(store, reseller.owner, plan) !== null))) {
+    const prixVendeur = reseller ? null : sellerOwnPrice(store, session, plan);
+    if (prixVendeur !== null) finalCustomerPrice = prixVendeur;
+    if (reseller && (typeof reseller.custom_prices?.[plan.id] === 'number' || reseller.parent || hasExplicitBase(reseller, plan) || ownSellPrice(reseller, plan) !== null || (reseller.promoted && supplierPrice(store, reseller.owner, plan) !== null))) {
       finalCustomerPrice = resellerPlanPrice(store, reseller, plan);
     } else if (typeof req.body?.customer_price === 'number') {
       const requestedPrice = Math.round(req.body.customer_price);
@@ -4724,6 +4758,9 @@ app.get(['/api/v1/portal/admin/resellers/:login/prices', '/api/v1/vendor/reselle
         custom: hasSpecificBase(r, p),
         my_gain: Math.max(0, price - myCost),
         sells_at: r.promoted ? resellerPlanPrice(store, r, p) : price,
+        // Prix client conseillé fixé par son vendeur (distributeur) et prix qu'il a mis lui-même
+        client_price: typeof r.custom_prices?.[p.id] === 'number' && r.custom_prices[p.id] >= minP && r.custom_prices[p.id] <= maxP ? Math.round(r.custom_prices[p.id]) : null,
+        his_own: ownSellPrice(r, p),
       };
     }),
   });
@@ -5052,6 +5089,11 @@ app.put(['/api/v1/portal/admin/resellers/:login', '/api/v1/vendor/resellers/:log
       return res.status(422).json({ error: priceError, code: 'invalid_custom_price' });
     }
     rec.custom_prices = sanitizedPrices;
+    // 07/12 : le prix client fixé par son vendeur remplace celui qu'il avait mis lui-même (il pourra le rechanger)
+    if (rec.own_prices) {
+      for (const k of Object.keys(sanitizedPrices)) delete rec.own_prices[k];
+      if (!Object.keys(rec.own_prices).length) delete rec.own_prices;
+    }
   }
 
   if (req.body?.base_prices !== undefined) {
@@ -6375,6 +6417,15 @@ const fmtPhone = (p9: string) => p9.replace(/^(\d)(\d{2})(\d{2})(\d{2})(\d{2})$/
 const opLabel = (op: string) => (op === 'orange' ? 'Orange Money' : 'MTN Mobile Money');
 const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + '…');
 
+// 07/12 : prix client choisi par le vendeur (ou l'admin) pour ses propres ventes, sur le site comme dans le bot
+// (rangé avec les prix du bot : un seul prix partout). null = prix conseillé par Geny.
+function sellerOwnPrice(store: StoreData, session: SessionRecord, plan: any): number | null {
+  if (session.role !== 'admin' && session.role !== 'vendor') return null;
+  const settings = session.role === 'admin' ? store.adminBot : store.vendors[session.login]?.bot;
+  const v = settings?.prices?.[plan.id];
+  const { minP, maxP } = planBounds(plan);
+  return typeof v === 'number' && v >= minP && v <= maxP ? Math.round(v) : null;
+}
 function botSettingsOf(store: StoreData, login: string): BotSettings {
   if (login === ADMIN_LOGIN) return store.adminBot || BOT_DEFAULTS;
   return store.vendors[login]?.bot || store.resellers[login]?.bot || BOT_DEFAULTS;
