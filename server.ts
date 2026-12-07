@@ -1608,8 +1608,21 @@ async function handleWebhook(req: express.Request, res: express.Response) {
   const secret = getEffectiveWebhookSecret(store);
 
   if (!verifyGenyWebhookSignature(secret, sig, rawBody)) {
-    return res.status(400).send('Invalid signature');
+    // 07/12 : comme pour les vendeurs, plus jamais d'échec chez Geny. Le secret connu de Geny a changé :
+    // après 3 refus en 1 h on en demande un nouveau ; en attendant on répond « reçu » et on relit chez Geny.
+    const t = Date.now();
+    const refus = (signaturesRefusees.get('') || []).filter((x) => t - x < 3600_000);
+    refus.push(t);
+    signaturesRefusees.set('', refus);
+    if (refus.length >= 3) {
+      signaturesRefusees.delete('');
+      reparerWebhookAdmin('signatures refusées');
+    }
+    res.sendStatus(204);
+    relireEvenementChezGeny(null, rawBody);
+    return;
   }
+  signaturesRefusees.delete('');
 
   let event: any;
   try {
@@ -1863,15 +1876,16 @@ async function handleVendorWebhook(req: express.Request, res: express.Response) 
 // Événement dont la signature n'est pas reconnue : son contenu sert seulement à savoir QUOI relire chez Geny.
 const relecturesNonSignees = new Map<string, number[]>();
 const derniereAlerteSignature = new Map<string, number>();
-function relireEvenementChezGeny(login: string, body: Buffer) {
+function relireEvenementChezGeny(login: string | null, body: Buffer) {
+  const qui = login || '';
   const t = Date.now();
-  const l = (relecturesNonSignees.get(login) || []).filter((x) => t - x < 60_000);
-  if (l.length >= 30) return; // pas plus de 30 relectures par minute et par vendeur
+  const l = (relecturesNonSignees.get(qui) || []).filter((x) => t - x < 60_000);
+  if (l.length >= 30) return; // pas plus de 30 relectures par minute et par compte
   l.push(t);
-  relecturesNonSignees.set(login, l);
-  if (t - (derniereAlerteSignature.get(login) || 0) > 3600_000) {
-    derniereAlerteSignature.set(login, t);
-    console.warn(`[vendor-webhook] ${login}: signature non reconnue, événement accepté puis relu chez Geny`);
+  relecturesNonSignees.set(qui, l);
+  if (t - (derniereAlerteSignature.get(qui) || 0) > 3600_000) {
+    derniereAlerteSignature.set(qui, t);
+    console.warn(`[${login ? 'vendor-webhook' : 'webhook'}] ${login || 'admin'}: signature non reconnue, événement accepté puis relu chez Geny`);
   }
   let ev: any;
   try {
@@ -1883,15 +1897,20 @@ function relireEvenementChezGeny(login: string, body: Buffer) {
   const obj = ev?.data?.object || {};
   setImmediate(async () => {
     try {
-      accountCache.delete(login);
+      if (login) accountCache.delete(login);
+      else invalidateAccountCache();
       if (type === 'payout.succeeded' || type === 'payout.failed') return payoutEvent(login, obj);
       const orderRef = typeof obj.order_ref === 'string' ? obj.order_ref : '';
       if (!orderRef || !type.startsWith('order.')) return;
       const rec = getStore().orders[orderRef];
-      if (!rec || rec.tenant !== login) return; // jamais la commande d'un autre compte
-      const ctx = ctxForOrder(rec);
-      if (!ctx) return;
-      const { data: o } = await callGenyApi(`/orders/${encodeURIComponent(orderRef)}`, 'GET', undefined, 12_000, ctx.key);
+      if (!rec || (rec.tenant || null) !== login) return; // jamais la commande d'un autre compte
+      let key: string | undefined;
+      if (login) {
+        const ctx = ctxForOrder(rec);
+        if (!ctx) return;
+        key = ctx.key;
+      }
+      const { data: o } = await callGenyApi(`/orders/${encodeURIComponent(orderRef)}`, 'GET', undefined, 12_000, key);
       const st = getStore();
       const cur = st.orders[orderRef];
       if (!cur || !o || typeof o.status !== 'string') return;
@@ -1914,7 +1933,7 @@ function relireEvenementChezGeny(login: string, body: Buffer) {
       cur.updated_at = Math.floor(Date.now() / 1000);
       saveStore(st);
     } catch (err: any) {
-      console.error(`[vendor-webhook] ${login}: relecture impossible (${err?.code || err?.message || 'erreur'})`);
+      console.error(`[${login ? 'vendor-webhook' : 'webhook'}] ${login || 'admin'}: relecture impossible (${err?.code || err?.message || 'erreur'})`);
     }
   });
 }
@@ -5676,6 +5695,29 @@ function reparerWebhookVendeur(login: string, raison: string) {
   });
 }
 
+// Compte principal : nouveau secret demandé à Geny (au plus une fois par heure)
+let reparationAdminAt = 0;
+function reparerWebhookAdmin(raison: string) {
+  if (!GENY_API_KEY || Date.now() - reparationAdminAt < 3600_000) return;
+  reparationAdminAt = Date.now();
+  setImmediate(async () => {
+    try {
+      const base = SITE_URL;
+      if (!/^https:\/\//.test(base) || isLocalAddress(base)) return;
+      const { data } = await callGenyApi('/webhook', 'PUT', { url: `${base}/api/webhooks/geny`, enabled: true, rotate_secret: true }, 15_000);
+      if (typeof data?.secret !== 'string' || !data.secret.startsWith('whsec_')) return;
+      const store = getStore();
+      store.webhookSecretOverride = data.secret;
+      saveStore(store);
+      invalidateAccountCache();
+      console.log(`[webhook] admin: webhook rebranché (${raison})`);
+    } catch (err: any) {
+      console.warn(`[webhook] admin: rebranchement impossible (${err?.code || err?.message || 'erreur'})`);
+      reparationAdminAt = Date.now() - 50 * 60_000;
+    }
+  });
+}
+
 // Contrôle général des webhooks (06/12) : beaucoup de comptes Geny gardaient une vieille adresse
 // (ex. geny.pagnol.xyz, l'ancienne boutique) qui répond 404. Au démarrage puis toutes les 6 h, pour l'admin
 // et chaque vendeur qui a une clé, on lit l'adresse déclarée chez Geny ; si ce n'est pas celle de Netpass,
@@ -7363,6 +7405,46 @@ async function qrSendPolls(sock: any, login: string, lineKey: string, to: string
     if (qrPolls.size > 3000) qrPolls.delete(qrPolls.keys().next().value as string);
   }
 }
+// Menu « Ouvrir le menu » (07/12) : bouton qui ouvre une liste à cocher (message interactif « native flow »),
+// comme les autres bots. Si WhatsApp refuse l'envoi, on garde le sondage (qrSendPolls).
+async function qrSendListe(sock: any, lib: any, lineKey: string, to: string, plan: NonNullable<ReturnType<typeof qrPollPlan>>) {
+  if (!lib?.generateWAMessageFromContent || !lib?.proto || typeof sock?.relayMessage !== 'function') throw new Error('liste non prise en charge');
+  const jid = qrJidFor(to);
+  const rows = plan.polls.flatMap((p) => p.options);
+  if (!rows.length) throw new Error('liste vide');
+  const sections: { title: string; rows: { header: string; title: string; description: string; id: string }[] }[] = [];
+  for (let i = 0; i < rows.length; i += 10) {
+    sections.push({
+      title: i === 0 ? 'Choix' : 'Suite',
+      rows: rows.slice(i, i + 10).map((o) => ({ header: '', title: cut(o.label.replace(/^(\d+)\. /, '$1 · '), 72), description: '', id: o.id || 'menu' })),
+    });
+  }
+  const body = cut(plan.text.replace(/\n\n_Touchez un forfait[^]*$/, '').trim() || plan.polls[0]?.name || 'Votre choix', 1000);
+  const interactive = lib.proto.Message.InteractiveMessage.create({
+    body: lib.proto.Message.InteractiveMessage.Body.create({ text: body }),
+    footer: lib.proto.Message.InteractiveMessage.Footer.create({ text: 'Touchez « Ouvrir le menu » (ou tapez le numéro)' }),
+    header: lib.proto.Message.InteractiveMessage.Header.create({ title: '', hasMediaAttachment: false }),
+    nativeFlowMessage: lib.proto.Message.InteractiveMessage.NativeFlowMessage.create({
+      buttons: [{ name: 'single_select', buttonParamsJson: JSON.stringify({ title: 'Ouvrir le menu', sections }) }],
+      messageParamsJson: '',
+    }),
+  });
+  const msg = lib.generateWAMessageFromContent(
+    jid,
+    { viewOnceMessage: { message: { messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 }, interactiveMessage: interactive } } },
+    { userJid: sock.user?.id },
+  );
+  await sock.relayMessage(jid, msg.message, {
+    messageId: msg.key.id,
+    additionalNodes: [{ tag: 'biz', attrs: {}, content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] }] }],
+  });
+  const id = msg?.key?.id;
+  if (id) {
+    qrBotSent.add(id);
+    if (qrBotSent.size > 5000) qrBotSent.delete(qrBotSent.values().next().value as string);
+  }
+  void lineKey;
+}
 // Vote reçu sur un de nos sondages : undefined = ce n'est pas un vote ; null = vote illisible ou retiré
 function qrPollVote(sess: QrSession, lib: any, msg: any): { id?: string; text?: string } | null | undefined {
   const m = lib.normalizeMessageContent ? lib.normalizeMessageContent(msg.message) : msg.message;
@@ -7417,6 +7499,14 @@ function qrLine(login: string): WaLine | null {
       const cur = qrSessions.get(login);
       if (!cur || cur.status !== 'open') return false;
       const poll = qrPollPlan(key, to, message);
+      if (poll && process.env.WA_QR_MENU !== 'sondage') {
+        try {
+          await qrSendListe(cur.sock, qrLib, key, to, poll);
+          return true;
+        } catch (err: any) {
+          console.warn(`[whatsapp-qr] liste impossible (${login}), sondage à la place : ${err?.message || 'erreur'}`);
+        }
+      }
       if (poll) {
         try {
           await qrSendPolls(cur.sock, login, key, to, poll);
@@ -7450,6 +7540,18 @@ function qrTextOf(lib: any, msg: any): { text?: string; id?: string } | null {
   if (m.extendedTextMessage?.text) return { text: String(m.extendedTextMessage.text).slice(0, 500) };
   if (m.buttonsResponseMessage) return { id: String(m.buttonsResponseMessage.selectedButtonId || ''), text: String(m.buttonsResponseMessage.selectedDisplayText || '') };
   if (m.listResponseMessage) return { id: String(m.listResponseMessage.singleSelectReply?.selectedRowId || ''), text: String(m.listResponseMessage.title || '') };
+  // Choix touché dans « Ouvrir le menu » (liste native flow)
+  if (m.interactiveResponseMessage) {
+    let pid = '';
+    try {
+      pid = String(JSON.parse(m.interactiveResponseMessage.nativeFlowResponseMessage?.paramsJson || '{}')?.id || '');
+    } catch {
+      pid = '';
+    }
+    const txt = String(m.interactiveResponseMessage.body?.text || '');
+    if (pid === 'menu') return { text: 'menu' };
+    return pid ? { id: pid, text: txt } : { text: txt.slice(0, 500) };
+  }
   if (m.protocolMessage || m.reactionMessage || m.senderKeyDistributionMessage || m.pollUpdateMessage) return null;
   return {}; // image, audio, autocollant…
 }
