@@ -1,0 +1,26 @@
+const { chromium } = require('/opt/node-tools/node_modules/playwright-core');
+const out = '/mnt/project-files/netpass-2027/captures/admin/';
+(async () => {
+  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'fr-FR' });
+  const p = await ctx.newPage(); const errs = [];
+  p.on('pageerror', (e) => errs.push(String(e))); p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  await p.goto('http://localhost:3991/'); await p.waitForSelector('input[autocomplete=username]');
+  await p.fill('input[autocomplete=username]', 'admin'); await p.fill('input[autocomplete=current-password]', process.argv[2]);
+  await p.click('button[type=submit]'); await p.waitForSelector('nav[aria-label="Menu principal"]'); await p.waitForTimeout(1500);
+  await p.click('nav[aria-label="Menu principal"] button:has-text("Réseau")'); await p.waitForTimeout(1500);
+  await p.screenshot({ path: out + '9-vendeurs-liste.png' });
+  await p.click('button:has-text("Ajouter un vendeur")'); await p.waitForTimeout(500);
+  await p.fill('input[placeholder="Ex. Boutique Akwa"]', 'Douala Rapide'); await p.fill('[role=dialog] input[inputmode=tel]', '677889900');
+  await p.screenshot({ path: out + '10-ajouter-vendeur.png' });
+  await p.click('button:has-text("Créer le vendeur")'); await p.waitForTimeout(1000);
+  await p.screenshot({ path: out + '11-vendeur-cree.png' });
+  await p.click('button:has-text("Terminé")'); await p.waitForTimeout(700);
+  await p.click('button:has-text("Mboa Net")'); await p.waitForTimeout(800);
+  await p.screenshot({ path: out + '12-fiche-vendeur-reseau.png' });
+  await p.click('button:has-text("Suspendre ce vendeur")'); await p.waitForTimeout(400);
+  await p.locator('[role=dialog] .overflow-y-auto').evaluate((e) => e.scrollTo(0, 9999)); await p.waitForTimeout(300);
+  await p.screenshot({ path: out + '13-suspendre-confirmer.png' });
+  if (errs.length) console.log('ERREURS', errs.slice(0, 5));
+  await b.close();
+})().catch((e) => { console.error('ECHEC', e.message.slice(0,300)); process.exit(1); });

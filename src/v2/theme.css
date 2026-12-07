@@ -1,0 +1,121 @@
+/* Généré : thème sombre de la nouvelle interface + anciens modules repeints au style de la nouvelle */
+html.np-sombre { color-scheme: dark; }
+html.np-sombre body { background: #0b1514; }
+html.np-sombre .bg-white:not(.np-module *) { background-color: #132220; }
+html.np-sombre .bg-\[\#f1f5f4\]:not(.np-module *) { background-color: #0b1514; }
+html.np-sombre .bg-\[\#f1f5f4\]\/95:not(.np-module *) { background-color: rgba(11,21,20,.95); }
+html.np-sombre .bg-slate-50:not(.np-module *) { background-color: #10201e; }
+html.np-sombre .bg-slate-100:not(.np-module *) { background-color: #1a2d2b; }
+html.np-sombre .bg-slate-200:not(.np-module *) { background-color: #223936; }
+html.np-sombre .bg-slate-300:not(.np-module *) { background-color: #2c4744; }
+html.np-sombre .bg-teal-50:not(.np-module *) { background-color: #0f2e2b; }
+html.np-sombre .bg-teal-100:not(.np-module *) { background-color: #134e4a; }
+html.np-sombre .bg-amber-50:not(.np-module *) { background-color: #2a1f08; }
+html.np-sombre .bg-amber-100:not(.np-module *) { background-color: #3b2a0a; }
+html.np-sombre .bg-red-50:not(.np-module *) { background-color: #2e1212; }
+html.np-sombre .bg-red-100:not(.np-module *) { background-color: #3a1414; }
+html.np-sombre .bg-green-50:not(.np-module *) { background-color: #0d2618; }
+html.np-sombre .bg-green-100:not(.np-module *) { background-color: #0f3320; }
+html.np-sombre .text-slate-900:not(.np-module *) { color: #e8f1f0; }
+html.np-sombre .text-slate-700:not(.np-module *) { color: #cbdad8; }
+html.np-sombre .text-slate-600:not(.np-module *) { color: #a9bfbc; }
+html.np-sombre .text-slate-500:not(.np-module *) { color: #8ea6a3; }
+html.np-sombre .text-slate-400:not(.np-module *) { color: #6f8986; }
+html.np-sombre .text-\[\#0f766e\]:not(.np-module *) { color: #2dd4bf; }
+html.np-sombre .text-\[\#115e59\]:not(.np-module *) { color: #5eead4; }
+html.np-sombre .text-teal-800:not(.np-module *) { color: #99f6e4; }
+html.np-sombre .text-teal-900:not(.np-module *) { color: #ccfbf1; }
+html.np-sombre .text-amber-700:not(.np-module *) { color: #fbbf24; }
+html.np-sombre .text-amber-800:not(.np-module *) { color: #fcd34d; }
+html.np-sombre .text-amber-900:not(.np-module *) { color: #fde68a; }
+html.np-sombre .text-red-700:not(.np-module *) { color: #fca5a5; }
+html.np-sombre .text-red-800:not(.np-module *) { color: #fecaca; }
+html.np-sombre .text-green-700:not(.np-module *) { color: #86efac; }
+html.np-sombre .text-green-800:not(.np-module *) { color: #bbf7d0; }
+html.np-sombre .border-slate-100:not(.np-module *) { border-color: #1c302d; }
+html.np-sombre .border-slate-200:not(.np-module *) { border-color: #223936; }
+html.np-sombre .border-slate-200\/70:not(.np-module *) { border-color: rgba(34,57,54,.7); }
+html.np-sombre .border-slate-300:not(.np-module *) { border-color: #2f4a47; }
+html.np-sombre .border-teal-200:not(.np-module *) { border-color: #115e59; }
+html.np-sombre .border-amber-200:not(.np-module *) { border-color: #5b4310; }
+html.np-sombre .border-red-200:not(.np-module *) { border-color: #5a1e1e; }
+html.np-sombre .border-green-200:not(.np-module *) { border-color: #14532d; }
+html.np-sombre .border-\[\#0f766e\]:not(.np-module *) { border-color: #2dd4bf; }
+html.np-sombre .hover\:bg-slate-100:hover:not(.np-module *) { background-color: #1a2d2b; }
+html.np-sombre .hover\:bg-slate-50:hover:not(.np-module *) { background-color: #162826; }
+html.np-sombre .hover\:bg-teal-50:hover:not(.np-module *) { background-color: #0f2e2b; }
+html.np-sombre .hover\:bg-red-50:hover:not(.np-module *) { background-color: #2e1212; }
+html.np-sombre .focus\:ring-teal-100:focus:not(.np-module *) { --tw-ring-color: #134e4a; }
+html.np-sombre input::placeholder, html.np-sombre textarea::placeholder { color: #6f8986; }
+html:not(.np-sombre) .np-module .bg-\[\#041313\] { background-color: #ffffff; }
+html:not(.np-sombre) .np-module .bg-\[\#061B1B\] { background-color: #f8fafc; }
+html:not(.np-sombre) .np-module .bg-\[\#020B0B\] { background-color: #ffffff; }
+html:not(.np-sombre) .np-module .bg-\[\#0B3333\] { background-color: #e2e8f0; }
+html:not(.np-sombre) .np-module .bg-\[\#1A1606\] { background-color: #fffbeb; }
+html:not(.np-sombre) .np-module .bg-\[\#1A0B0B\] { background-color: #fef2f2; }
+html:not(.np-sombre) .np-module .bg-amber-400\/10 { background-color: #fffbeb; }
+html:not(.np-sombre) .np-module .bg-amber-400\/15 { background-color: #fffbeb; }
+html:not(.np-sombre) .np-module .bg-amber-400\/20 { background-color: #fef3c7; }
+html:not(.np-sombre) .np-module .bg-amber-500\/20 { background-color: #fef3c7; }
+html:not(.np-sombre) .np-module .bg-\[\#D92D20\]\/10 { background-color: #fef2f2; }
+html:not(.np-sombre) .np-module .bg-\[\#D92D20\]\/15 { background-color: #fee2e2; }
+html:not(.np-sombre) .np-module .bg-\[\#4ADE80\]\/10 { background-color: #f0fdf4; }
+html:not(.np-sombre) .np-module .bg-\[\#137C7C\]\/10 { background-color: #f0fdfa; }
+html:not(.np-sombre) .np-module .text-white { color: #0f172a; }
+html:not(.np-sombre) .np-module .text-\[\#9FC0C0\] { color: #475569; }
+html:not(.np-sombre) .np-module .text-\[\#6C9493\] { color: #64748b; }
+html:not(.np-sombre) .np-module .text-\[\#5E8585\] { color: #64748b; }
+html:not(.np-sombre) .np-module .text-\[\#CFEDEC\] { color: #334155; }
+html:not(.np-sombre) .np-module .text-\[\#C4EFEE\] { color: #334155; }
+html:not(.np-sombre) .np-module .text-\[\#19C7C8\] { color: #0f766e; }
+html:not(.np-sombre) .np-module .text-\[\#7FD8C8\] { color: #0f766e; }
+html:not(.np-sombre) .np-module .text-\[\#159595\] { color: #0f766e; }
+html:not(.np-sombre) .np-module .text-\[\#5FE0E0\] { color: #0f766e; }
+html:not(.np-sombre) .np-module .text-\[\#19BDBD\] { color: #0f766e; }
+html:not(.np-sombre) .np-module .text-\[\#137C7C\] { color: #0f766e; }
+html:not(.np-sombre) .np-module .text-\[\#F2C27B\] { color: #b45309; }
+html:not(.np-sombre) .np-module .text-amber-100 { color: #92400e; }
+html:not(.np-sombre) .np-module .text-amber-100\/80 { color: #92400e; }
+html:not(.np-sombre) .np-module .text-amber-200 { color: #b45309; }
+html:not(.np-sombre) .np-module .text-amber-300 { color: #b45309; }
+html:not(.np-sombre) .np-module .text-\[\#FFD166\] { color: #b45309; }
+html:not(.np-sombre) .np-module .text-\[\#F19A9A\] { color: #b91c1c; }
+html:not(.np-sombre) .np-module .text-\[\#FF8A8A\] { color: #b91c1c; }
+html:not(.np-sombre) .np-module .text-\[\#FFD0D0\] { color: #991b1b; }
+html:not(.np-sombre) .np-module .text-\[\#FFB4B4\] { color: #b91c1c; }
+html:not(.np-sombre) .np-module .text-\[\#7FE3A6\] { color: #15803d; }
+html:not(.np-sombre) .np-module .text-\[\#7FE8A8\] { color: #15803d; }
+html:not(.np-sombre) .np-module .text-\[\#4ADE80\] { color: #15803d; }
+html:not(.np-sombre) .np-module .text-\[\#25D366\] { color: #15803d; }
+html:not(.np-sombre) .np-module .border-\[\#0B3333\] { border-color: #e2e8f0; }
+html:not(.np-sombre) .np-module .divide-\[\#0B3333\] > :not(:last-child) { border-color: #e2e8f0; }
+html:not(.np-sombre) .np-module .border-\[\#052F2F\] { border-color: #e2e8f0; }
+html:not(.np-sombre) .np-module .border-\[\#5A2323\] { border-color: #fecaca; }
+html:not(.np-sombre) .np-module .border-\[\#5A1E1E\] { border-color: #fecaca; }
+html:not(.np-sombre) .np-module .border-\[\#FF6B6B\]\/40 { border-color: #fecaca; }
+html:not(.np-sombre) .np-module .border-amber-400\/30 { border-color: #fde68a; }
+html:not(.np-sombre) .np-module .border-amber-400\/40 { border-color: #fde68a; }
+html:not(.np-sombre) .np-module .border-amber-300\/30 { border-color: #fde68a; }
+html:not(.np-sombre) .np-module .border-\[\#25D366\]\/30 { border-color: #bbf7d0; }
+html:not(.np-sombre) .np-module .border-\[\#137C7C\]\/40 { border-color: #99f6e4; }
+html:not(.np-sombre) .np-module .border-\[\#137C7C\]\/50 { border-color: #99f6e4; }
+html:not(.np-sombre) .np-module .border-\[\#4ADE80\]\/30 { border-color: #bbf7d0; }
+html:not(.np-sombre) .np-module .hover\:bg-\[\#0B3333\]:hover { background-color: #f1f5f9; }
+html:not(.np-sombre) .np-module .hover\:bg-\[\#2A1111\]:hover { background-color: #fef2f2; }
+html:not(.np-sombre) .np-module .hover\:bg-\[\#2A1010\]:hover { background-color: #fef2f2; }
+html:not(.np-sombre) .np-module .hover\:text-white:hover { color: #0f172a; }
+html:not(.np-sombre) .np-module .placeholder\:text-\[\#5E8585\]::placeholder { color: #94a3b8; }
+html:not(.np-sombre) .np-module .focus\:border-\[\#137C7C\]:focus { border-color: #0f766e; }
+html:not(.np-sombre) .np-module .bg-\[\#137C7C\].text-white, html:not(.np-sombre) .np-module .bg-\[\#137C7C\] .text-white, html:not(.np-sombre) .np-module .bg-\[\#137C7C\] { color: #fff; }
+html:not(.np-sombre) .np-module .bg-\[\#159595\].text-white, html:not(.np-sombre) .np-module .bg-\[\#159595\] .text-white, html:not(.np-sombre) .np-module .bg-\[\#159595\] { color: #fff; }
+html:not(.np-sombre) .np-module .bg-\[\#25D366\].text-white, html:not(.np-sombre) .np-module .bg-\[\#25D366\] .text-white, html:not(.np-sombre) .np-module .bg-\[\#25D366\] { color: #fff; }
+html:not(.np-sombre) .np-module .bg-\[\#9B2C2C\].text-white, html:not(.np-sombre) .np-module .bg-\[\#9B2C2C\] .text-white, html:not(.np-sombre) .np-module .bg-\[\#9B2C2C\] { color: #fff; }
+html:not(.np-sombre) .np-module .bg-\[\#237C5D\].text-white, html:not(.np-sombre) .np-module .bg-\[\#237C5D\] .text-white, html:not(.np-sombre) .np-module .bg-\[\#237C5D\] { color: #fff; }
+html:not(.np-sombre) .np-module .bg-\[\#0f766e\].text-white, html:not(.np-sombre) .np-module .bg-\[\#0f766e\] .text-white, html:not(.np-sombre) .np-module .bg-\[\#0f766e\] { color: #fff; }
+html:not(.np-sombre) .np-module .bg-\[\#B45309\].text-white, html:not(.np-sombre) .np-module .bg-\[\#B45309\] .text-white, html:not(.np-sombre) .np-module .bg-\[\#B45309\] { color: #fff; }
+html:not(.np-sombre) .np-module .bg-\[\#D92D20\].text-white, html:not(.np-sombre) .np-module .bg-\[\#D92D20\] .text-white, html:not(.np-sombre) .np-module .bg-\[\#D92D20\] { color: #fff; }
+html:not(.np-sombre) .np-module input, html:not(.np-sombre) .np-module select, html:not(.np-sombre) .np-module textarea { color-scheme: light; }
+html:not(.np-sombre) .np-module { color: #0f172a; }
+html.np-sombre .border-amber-300:not(.np-module *) { border-color: #7c5a12; }
+html.np-sombre .text-red-900:not(.np-module *) { color: #fecaca; }
+html.np-sombre .text-amber-900\/80:not(.np-module *) { color: #fde68acc; }

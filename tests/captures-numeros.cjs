@@ -1,0 +1,38 @@
+const { chromium } = require('/opt/node-tools/node_modules/playwright-core');
+const out = '/mnt/project-files/netpass-2027/captures/admin/';
+(async () => {
+  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'fr-FR', permissions: ['clipboard-read', 'clipboard-write'] });
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(String(e)));
+  p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  await p.goto('http://localhost:3991/');
+  await p.waitForSelector('input[autocomplete=username]');
+  await p.fill('input[autocomplete=username]', 'admin');
+  await p.fill('input[autocomplete=current-password]', process.argv[2]);
+  await p.click('button[type=submit]');
+  await p.waitForSelector('nav[aria-label="Menu principal"]');
+  await p.waitForTimeout(2000);
+  await p.click('button:has-text("Express Bonabéri")'); await p.waitForTimeout(900);
+  await p.click('button:has-text("Changer le numéro")'); await p.waitForTimeout(400);
+  const dlg = p.locator('[role=dialog]');
+  await dlg.locator('input').first().fill('699112233');
+  await dlg.screenshot({ path: out + '5-changer-numero.png' }).catch(()=>p.screenshot({ path: out + '5-changer-numero.png' }));
+  await p.click('button:has-text("Enregistrer")'); await p.waitForTimeout(1000);
+  await p.click('button:has-text("Copier") >> nth=0'); await p.waitForTimeout(500);
+  console.log('PRESSE-PAPIERS:\n' + await p.evaluate(() => navigator.clipboard.readText()));
+  await p.screenshot({ path: out + '6-numero-change-copier.png' });
+  // revendeur
+  await p.keyboard.press('Escape'); await p.waitForTimeout(400);
+  await p.reload(); await p.waitForSelector('nav[aria-label="Menu principal"]'); await p.waitForTimeout(1500); await p.click('nav[aria-label="Menu principal"] button:has-text("Réseau")'); await p.waitForTimeout(1800);
+  await p.screenshot({ path: '/tmp/dbg.png' }); await p.click('text=Hervé'); await p.waitForTimeout(800);
+  await p.click('button:has-text("Changer le numéro")'); await p.waitForTimeout(400);
+  const ins = p.locator('[role=dialog] input');
+  await ins.nth(0).fill('677445566'); await ins.nth(1).fill('677445566'); await ins.nth(2).fill('');
+  await p.screenshot({ path: out + '7-revendeur-changer-numeros.png' });
+  await p.click('button:has-text("Enregistrer")'); await p.waitForTimeout(1000);
+  await p.screenshot({ path: out + '8-revendeur-infos-a-jour.png' });
+  if (errs.length) console.log('ERREURS', errs.slice(0, 5));
+  await b.close();
+})().catch((e) => { console.error('ECHEC', e.message); process.exit(1); });

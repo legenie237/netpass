@@ -1,0 +1,25 @@
+const { chromium } = require('/opt/node-tools/node_modules/playwright-core');
+const out = '/mnt/project-files/netpass-2027/captures/admin/';
+(async () => {
+  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'fr-FR' });
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(String(e)));
+  p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  await p.goto('http://localhost:3991/');
+  await p.waitForSelector('input[autocomplete=username]', { timeout: 15000 });
+  await p.fill('input[autocomplete=username]', 'admin');
+  await p.fill('input[autocomplete=current-password]', process.argv[2]);
+  await p.click('button[type=submit]');
+  await p.waitForSelector('nav[aria-label="Menu principal"]', { timeout: 15000 });
+  await p.waitForTimeout(2000);
+  await p.screenshot({ path: out + '1-haut.png' });
+  await p.screenshot({ path: out + '2-page-entiere.png', fullPage: true });
+  await p.click('button:has-text("7 jours") >> nth=0'); await p.waitForTimeout(600);
+  await p.screenshot({ path: out + '3-sept-jours.png' });
+  await p.click('button:has-text("Boutique Akwa")'); await p.waitForTimeout(900);
+  await p.screenshot({ path: out + '4-fiche-vendeur.png' });
+  if (errs.length) console.log('ERREURS', errs.slice(0, 5));
+  await b.close();
+})().catch((e) => { console.error('ECHEC', e.message); process.exit(1); });

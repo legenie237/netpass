@@ -1,0 +1,32 @@
+{
+  "name": "Netpass - Portail",
+  "short_name": "Netpass - Portail",
+  "description": "Netpass : forfaits Internet simples pour Android et Windows. Espace revendeurs agréés.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#041313",
+  "theme_color": "#137C7C",
+  "orientation": "portrait-primary",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/netpass-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/netpass-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/netpass-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+Faux fournisseur Geny pour les tests (routes /account, /plans, /orders, /orders/:ref, /webhook, /payouts).
+1) node test-mock/faux-geny.cjs /tmp/faux-geny.log      (écoute sur le port 18093, journal des appels dans le fichier donné)
+2) Dans un autre terminal, depuis ce dossier, après npm install :
+   NETPASS_MASTER_KEY=<64 caractères hex au choix, ex. $(openssl rand -hex 32)> GENY_API_BASE_URL=http://127.0.0.1:18093 npx tsx server.ts
+   (le site écoute sur http://localhost:3990 ; npm run build avant pour servir l'interface)
+Admin local : créer un fichier .env (copie de .env.example) avec PORTAL_ADMIN_LOGIN=admin, PORT=3990 et PORTAL_ADMIN_PASSWORD_HASH = sortie de « node scripts/hash-password.mjs <mot de passe de test> ». Laisser GENY_API_KEY vide (le compte principal ne vend pas avec le faux fournisseur ; utiliser un compte vendeur).
+Clés de vente factices : gk_test_ + 40 caractères (finir par AAAA ou BBBB change le nom des forfaits).
+Numéro client finissant par 2 = paiement refusé ; par 5 = en attente.
+Clés de retrait factices : gk_pay_test_ + 40 caractères. Fin « OKOK » = prêt ; « DISA » = retraits non activés ; « IPPE » = IP en attente ; « BADK » = clé refusée ; « SLOW » = réponse perdue puis rattrapée.
+Retrait vers un numéro finissant par 2 = échec opérateur ; par 9 = gains Geny insuffisants.

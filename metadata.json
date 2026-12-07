@@ -1,0 +1,6 @@
+{
+  "name": "Netpass · Boutique & Espace Revendeurs",
+  "description": "Boutique en ligne et portail revendeur Netpass (MTN Mobile Money & Orange Money).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

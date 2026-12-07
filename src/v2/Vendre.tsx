@@ -1,0 +1,437 @@
+// Vendre un forfait : choisir, numéro, opérateur, payer, puis le code s'affiche
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { PortalMe } from '../types';
+import { api, ApiError, copier, duree, fcfa, lienWhatsApp, octets } from './api';
+import { Alert, Button, Card, Field, Icon, Segments, Spinner, inputCls } from './ui';
+
+interface Plan {
+  id: string;
+  name: string;
+  quota_bytes: number | null;
+  duration_value: number;
+  duration_unit: string;
+  device_limit: number | null;
+  price_fcfa: number;
+  free: boolean;
+  modes: string[];
+}
+interface Operator {
+  id: 'mtn' | 'orange';
+  name: string;
+  short?: string;
+  prefixes?: string[];
+}
+type Etape = 'choix' | 'otp' | 'attente' | 'fini' | 'echec';
+type Mode = 'nouveau' | 'recharge';
+interface Lookup {
+  rechargeable?: boolean;
+  balance?: { plan_name?: string; status?: string; remaining_bytes?: number | null; expires_at?: number | null; devices_online?: number; device_limit?: number | null };
+  plans?: { id: string; effect?: string }[];
+}
+const ETATS: Record<string, string> = { unused: 'Pas encore utilisé', active: 'En cours', expired: 'Expiré', used_up: 'Épuisé' };
+const EFFETS: Record<string, string> = { stack: 's’ajoute à ce qui reste', renew: 'renouvelle le forfait', replace: 'remplace le forfait actuel', start: 'démarre maintenant' };
+const dateCourte = (s?: number | null) => (s ? new Date(s * 1000).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+
+const norm9 = (v: string) => {
+  const d = v.replace(/\D/g, '').replace(/^(00)?237/, '');
+  return /^6\d{8}$/.test(d) ? d : '';
+};
+
+export function Vendre({ me, onPhonesSaved, recharger = false }: { me: PortalMe; onPhonesSaved: () => void; recharger?: boolean }) {
+  const [mode, setMode] = useState<Mode>(recharger ? 'recharge' : 'nouveau');
+  const [code, setCode] = useState('');
+  const [lookup, setLookup] = useState<Lookup | null>(null);
+  const [cherche, setCherche] = useState(false);
+  const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [ops, setOps] = useState<Operator[]>([]);
+  const [err, setErr] = useState('');
+  const [planId, setPlanId] = useState('');
+  const [tel, setTel] = useState('');
+  const [op, setOp] = useState<'mtn' | 'orange' | ''>('');
+  const [busy, setBusy] = useState(false);
+  const [etape, setEtape] = useState<Etape>('choix');
+  const [order, setOrder] = useState<any>(null);
+  const [otp, setOtp] = useState('');
+  const [copie, setCopie] = useState(false);
+  const poll = useRef<number | null>(null);
+  const isReseller = me.role === 'reseller';
+  const locked = me.phones || null;
+
+  async function charger(force = false) {
+    setErr('');
+    try {
+      const c = await api<any>(`/api/shop/catalog${force ? '?refresh=1' : ''}`);
+      const list: Plan[] = (c.plans || []).filter((p: Plan) => !p.free || p.price_fcfa === 0);
+      setPlans(list);
+      setOps(c.operators || []);
+      if (!planId && list.length) setPlanId(list.find((p) => !p.free)?.id || list[0].id);
+    } catch (e: any) {
+      setErr(e.message);
+      setPlans([]);
+    }
+  }
+  useEffect(() => {
+    charger();
+    return () => {
+      if (poll.current) window.clearTimeout(poll.current);
+    };
+  }, []);
+
+  // Revendeur : il paie avec son numéro verrouillé de l'opérateur choisi
+  useEffect(() => {
+    if (!isReseller || !locked) return;
+    if (!op) setOp(locked.mtn ? 'mtn' : locked.orange ? 'orange' : '');
+  }, [isReseller, locked?.mtn, locked?.orange]);
+  useEffect(() => {
+    if (isReseller && locked && op) setTel((op === 'mtn' ? locked.mtn : locked.orange) || '');
+  }, [op, isReseller]);
+
+  // Vendeur ou admin : l'opérateur est deviné d'après le numéro
+  useEffect(() => {
+    if (isReseller) return;
+    const n = norm9(tel);
+    if (!n) return;
+    const found = ops.find((o) => (o.prefixes || []).some((p) => n.startsWith(String(p).replace(/^237/, ''))));
+    if (found) setOp(found.id);
+  }, [tel, ops, isReseller]);
+
+  // Recharge : seuls les forfaits que Geny accepte sur ce code
+  const effets = useMemo(() => new Map((lookup?.plans || []).map((p) => [p.id, p.effect || ''])), [lookup]);
+  const visibles = useMemo(() => (mode === 'recharge' ? (plans || []).filter((p) => effets.has(p.id) && !(p.free || p.price_fcfa === 0)) : plans || []), [plans, mode, effets]);
+  useEffect(() => {
+    if (mode === 'recharge' && visibles.length && !visibles.some((p) => p.id === planId)) setPlanId(visibles[0].id);
+  }, [mode, visibles]);
+  const plan = useMemo(() => visibles.find((p) => p.id === planId) || null, [visibles, planId]);
+
+  async function verifierCode(e?: React.FormEvent) {
+    e?.preventDefault();
+    const c = code.trim().replace(/^geny-/i, 'GENY-');
+    if (!c) return setErr('Collez ou tapez le code du client.');
+    setCherche(true);
+    setErr('');
+    setLookup(null);
+    try {
+      setLookup(await api<Lookup>('/api/shop/codes/lookup', { body: { code: c } }));
+    } catch (e: any) {
+      setErr(e.message || 'Code introuvable.');
+    } finally {
+      setCherche(false);
+    }
+  }
+  const gratuit = Boolean(plan && (plan.free || plan.price_fcfa === 0));
+
+  function suivre(ref: string, token: string, essai = 0) {
+    poll.current = window.setTimeout(async () => {
+      try {
+        const o = await api<any>(`/api/shop/orders/${encodeURIComponent(ref)}`, { headers: { 'X-Order-Token': token } });
+        setOrder((prev: any) => ({ ...prev, ...o, order_token: token }));
+        if (o.status === 'succeeded' && o.code) return setEtape('fini');
+        if (o.final && o.status !== 'succeeded') return setEtape('echec');
+      } catch {
+        // on réessaie
+      }
+      if (essai < 120) suivre(ref, token, essai + 1);
+    }, essai < 20 ? 3000 : 6000);
+  }
+
+  async function payer() {
+    setErr('');
+    if (!plan) return setErr('Choisissez un forfait.');
+    if (mode === 'recharge' && !lookup) return setErr('Vérifiez d’abord le code à recharger.');
+    const n = norm9(tel);
+    if (!gratuit && !n) return setErr('Entrez un numéro à 9 chiffres qui commence par 6.');
+    if (!gratuit && !op) return setErr('Choisissez MTN MoMo ou Orange Money.');
+    setBusy(true);
+    try {
+      const topup = mode === 'recharge' ? code.trim().replace(/^geny-/i, 'GENY-') : undefined;
+      const o = await api<any>('/api/shop/orders', { body: { plan_id: plan.id, mode: 'direct', customer: { phone: n, operator: op || undefined }, ...(topup ? { topup_code: topup } : {}) } });
+      setOrder(o);
+      if (o.status === 'succeeded' && o.code) setEtape('fini');
+      else if (o.payment?.requires_otp) setEtape('otp');
+      else {
+        setEtape('attente');
+        suivre(o.order_ref, o.order_token);
+      }
+    } catch (e: any) {
+      if (e instanceof ApiError && e.data?.order) {
+        setOrder(e.data.order);
+        setEtape('echec');
+      }
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function envoyerOtp() {
+    if (!order) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const o = await api<any>(`/api/shop/orders/${encodeURIComponent(order.order_ref)}/otp`, { body: { otp: otp.trim() }, headers: { 'X-Order-Token': order.order_token } });
+      setOrder((p: any) => ({ ...p, ...o }));
+      if (o.status === 'succeeded' && o.code) setEtape('fini');
+      else {
+        setEtape('attente');
+        suivre(order.order_ref, order.order_token);
+      }
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function recommencer() {
+    if (poll.current) window.clearTimeout(poll.current);
+    setEtape('choix');
+    setOrder(null);
+    setOtp('');
+    setErr('');
+    setCopie(false);
+    if (!isReseller) setTel('');
+    setLookup(null);
+    setCode('');
+  }
+
+  if (isReseller && me.phones_required) return <NumerosPaiement onSaved={onPhonesSaved} />;
+
+  if (etape === 'fini' && order) {
+    const rechargeOk = mode === 'recharge';
+    if (rechargeOk && !order.code) order.code = code.trim().replace(/^geny-/i, 'GENY-');
+    const texte = rechargeOk ? `Votre code Netpass ${order.code} a été rechargé (${order.plan_name || plan?.name || ''}).` : `Votre code Netpass (${order.plan_name || plan?.name || ''}) : ${order.code}`;
+    return (
+      <div className="flex flex-col gap-4">
+        <Card className="p-5 flex flex-col gap-3 items-center text-center">
+          <span className="w-14 h-14 rounded-full bg-green-100 text-green-700 inline-flex items-center justify-center">
+            <Icon name="check" size={30} />
+          </span>
+          <h2 className="m-0 text-[20px] font-bold">{rechargeOk ? 'Code rechargé' : 'Paiement réussi'}</h2>
+          <p className="m-0 text-slate-600">{order.plan_name || plan?.name}</p>
+          <div className="w-full font-mono text-[20px] tracking-wide bg-slate-100 rounded-xl px-3 py-3 break-all select-all">{order.code}</div>
+          <div className="grid grid-cols-2 gap-2 w-full">
+            <Button
+              kind="secondary"
+              onClick={async () => {
+                setCopie(await copier(order.code));
+              }}
+            >
+              <Icon name="copy" size={18} />
+              {copie ? 'Copié' : 'Copier'}
+            </Button>
+            <a href={lienWhatsApp(texte, isReseller ? undefined : tel)} target="_blank" rel="noreferrer" className="min-h-12 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 bg-[#16a34a] text-white">
+              <Icon name="share" size={18} />
+              WhatsApp
+            </a>
+          </div>
+        </Card>
+        <Button onClick={recommencer}>{rechargeOk ? 'Recharger un autre code' : 'Nouvelle vente'}</Button>
+      </div>
+    );
+  }
+
+  if (etape === 'attente' || etape === 'otp' || etape === 'echec') {
+    return (
+      <div className="flex flex-col gap-4">
+        <Card className="p-5 flex flex-col gap-3">
+          {etape === 'attente' ? (
+            <>
+              <div className="flex items-center gap-3">
+                <Spinner />
+                <h2 className="m-0 text-[18px] font-bold">En attente du paiement</h2>
+              </div>
+              <p className="m-0 text-slate-600">
+                Validez le paiement de <b>{fcfa(order?.customer_price ?? plan?.price_fcfa)}</b> sur le téléphone {norm9(tel) ? <b>{norm9(tel)}</b> : null} ({op === 'orange' ? 'Orange Money' : 'MTN MoMo'}). Le code s’affiche ici tout seul.
+              </p>
+              {order?.payment?.otp_instruction ? <Alert tone="teal">{order.payment.otp_instruction}</Alert> : null}
+            </>
+          ) : etape === 'otp' ? (
+            <>
+              <h2 className="m-0 text-[18px] font-bold">Code de confirmation</h2>
+              <p className="m-0 text-slate-600">{order?.payment?.otp_instruction || 'Entrez le code reçu par SMS pour confirmer le paiement.'}</p>
+              <input className={inputCls} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value)} aria-label="Code de confirmation" />
+              <Button onClick={envoyerOtp} loading={busy} disabled={!otp.trim()}>
+                Confirmer
+              </Button>
+            </>
+          ) : (
+            <>
+              <h2 className="m-0 text-[18px] font-bold text-red-700">Paiement non abouti</h2>
+              <p className="m-0 text-slate-600">{order?.failure?.message || err || 'Le paiement a été refusé ou a expiré. Aucun argent n’a été pris.'}</p>
+            </>
+          )}
+          {err && etape !== 'echec' ? <Alert>{err}</Alert> : null}
+        </Card>
+        <Button kind="secondary" onClick={recommencer}>
+          {etape === 'echec' ? 'Réessayer' : 'Annuler et revenir'}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Segments<Mode>
+        value={mode}
+        onChange={(m) => {
+          setMode(m);
+          setErr('');
+        }}
+        items={[
+          { id: 'nouveau', label: 'Nouveau code' },
+          { id: 'recharge', label: 'Recharger / vérifier' },
+        ]}
+      />
+      {mode === 'recharge' ? (
+        <section className="flex flex-col gap-2.5">
+          <h2 className="m-0 text-[15px] font-semibold text-slate-700">Code du client</h2>
+          <form onSubmit={verifierCode} className="flex gap-2">
+            <input className={`${inputCls} font-mono`} placeholder="GENY-XXXX-XXXX" value={code} onChange={(e) => { setCode(e.target.value); setLookup(null); }} autoCapitalize="characters" aria-label="Code à vérifier ou recharger" />
+            <Button type="submit" loading={cherche} className="shrink-0 px-4">
+              Vérifier
+            </Button>
+          </form>
+          {lookup?.balance ? (
+            <Card className="p-3.5 grid grid-cols-2 gap-2 text-[14px]">
+              <Info t="Forfait" v={lookup.balance.plan_name || '—'} />
+              <Info t="État" v={ETATS[lookup.balance.status || ''] || lookup.balance.status || '—'} />
+              <Info t="Reste" v={lookup.balance.remaining_bytes === undefined ? '—' : octets(lookup.balance.remaining_bytes)} />
+              <Info t="Expire" v={dateCourte(lookup.balance.expires_at)} />
+              {lookup.balance.devices_online !== undefined ? <Info t="Appareils en ligne" v={`${lookup.balance.devices_online}${lookup.balance.device_limit ? ` / ${lookup.balance.device_limit}` : ''}`} /> : null}
+            </Card>
+          ) : null}
+          {lookup && !visibles.length && plans !== null ? <Alert tone="amber">Ce code ne peut pas être rechargé pour le moment.</Alert> : null}
+        </section>
+      ) : null}
+      {mode === 'recharge' && !(lookup && visibles.length) ? (
+        err ? <Alert>{err}</Alert> : null
+      ) : (
+      <>
+      <section className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between">
+          <h2 className="m-0 text-[15px] font-semibold text-slate-700">{mode === 'recharge' ? '1. Choisissez la recharge' : '1. Choisissez le forfait'}</h2>
+          <button type="button" onClick={() => charger(true)} className="min-h-10 px-2 text-[13px] font-semibold text-[#0f766e] inline-flex items-center gap-1">
+            <Icon name="refresh" size={16} /> Actualiser
+          </button>
+        </div>
+        {plans === null ? (
+          <div className="py-8 flex justify-center">
+            <Spinner />
+          </div>
+        ) : plans.length === 0 ? (
+          <Alert tone="amber">{err || 'Aucun forfait disponible pour le moment.'}</Alert>
+        ) : (
+          visibles.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setPlanId(p.id)}
+              aria-pressed={p.id === planId}
+              className={`text-left flex items-center justify-between gap-3 px-4 py-3.5 min-h-16 rounded-2xl bg-white ${p.id === planId ? 'border-2 border-[#0f766e]' : 'border border-slate-200'}`}
+            >
+              <span className="flex flex-col gap-0.5">
+                <b className="text-[16px] text-slate-900">{p.name}</b>
+                <span className="text-[13px] text-slate-600">
+                  {octets(p.quota_bytes)} · {duree(p.duration_value, p.duration_unit)}
+                  {p.device_limit ? ` · ${p.device_limit} appareils` : ''}
+                </span>
+                {mode === 'recharge' && EFFETS[effets.get(p.id) || ''] ? <span className="text-[12px] text-[#0f766e] font-semibold">{EFFETS[effets.get(p.id) || '']}</span> : null}
+              </span>
+              <b className="text-[17px] text-[#0f766e] whitespace-nowrap">{p.free || p.price_fcfa === 0 ? 'Gratuit' : fcfa(p.price_fcfa)}</b>
+            </button>
+          ))
+        )}
+      </section>
+
+      {!gratuit ? (
+        <>
+          <section className="flex flex-col gap-2.5">
+            <h2 className="m-0 text-[15px] font-semibold text-slate-700">2. Payer avec</h2>
+            <div className="grid grid-cols-2 gap-2.5">
+              {(['mtn', 'orange'] as const).map((id) => {
+                const dispo = !isReseller || Boolean(locked?.[id]);
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={!dispo}
+                    onClick={() => setOp(id)}
+                    aria-pressed={op === id}
+                    className={`min-h-13 py-3 rounded-xl font-semibold text-[15px] bg-white disabled:opacity-40 ${op === id ? 'border-2 border-[#0f766e] bg-teal-50' : 'border border-slate-300'}`}
+                  >
+                    {id === 'mtn' ? 'MTN MoMo' : 'Orange Money'}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+          <section className="flex flex-col gap-2.5">
+            {isReseller ? (
+              <p className="m-0 text-[14px] text-slate-600">
+                Paiement depuis votre numéro {op === 'orange' ? 'Orange' : 'MTN'} : <b className="text-slate-900">{tel || '—'}</b>
+              </p>
+            ) : (
+              <Field label="3. Numéro qui paie">
+                <input className={inputCls} type="tel" inputMode="numeric" autoComplete="tel" placeholder="6XX XX XX XX" value={tel} onChange={(e) => setTel(e.target.value)} />
+              </Field>
+            )}
+          </section>
+        </>
+      ) : null}
+
+      {err ? <Alert>{err}</Alert> : null}
+      <div className="sticky bottom-[76px] lg:bottom-4 z-10 bg-[#f1f5f4] pt-1 pb-2">
+        <Button className="w-full min-h-14 text-[17px]" onClick={payer} loading={busy} disabled={!plan}>
+          {plan ? (gratuit ? 'Obtenir le code' : `${mode === 'recharge' ? 'Recharger pour' : 'Payer'} ${fcfa(plan.price_fcfa)}`) : 'Choisissez un forfait'}
+        </Button>
+      </div>
+      </>
+      )}
+    </div>
+  );
+}
+
+function Info({ t, v }: { t: string; v: string }) {
+  return (
+    <div className="bg-slate-100 rounded-xl px-3 py-2 flex flex-col">
+      <span className="text-[11px] text-slate-500">{t}</span>
+      <b className="text-[14px] break-words">{v}</b>
+    </div>
+  );
+}
+
+function NumerosPaiement({ onSaved }: { onSaved: () => void }) {
+  const [mtn, setMtn] = useState('');
+  const [orange, setOrange] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function enregistrer() {
+    setErr('');
+    if (!norm9(mtn) && !norm9(orange)) return setErr('Entrez au moins un numéro à 9 chiffres qui commence par 6.');
+    setBusy(true);
+    try {
+      await api('/api/v1/portal/phones', { body: { mtn: norm9(mtn) || undefined, orange: norm9(orange) || undefined } });
+      onSaved();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card className="p-5 flex flex-col gap-4">
+      <h2 className="m-0 text-[19px] font-bold">Vos numéros de paiement</h2>
+      <p className="m-0 text-slate-600 text-[14px]">Vous paierez les forfaits avec ces numéros. Vous pourrez les changer plus tard dans Compte, avec votre mot de passe.</p>
+      <Field label="Numéro MTN MoMo">
+        <input className={inputCls} type="tel" inputMode="numeric" value={mtn} onChange={(e) => setMtn(e.target.value)} placeholder="6XX XX XX XX" />
+      </Field>
+      <Field label="Numéro Orange Money">
+        <input className={inputCls} type="tel" inputMode="numeric" value={orange} onChange={(e) => setOrange(e.target.value)} placeholder="6XX XX XX XX" />
+      </Field>
+      {err ? <Alert>{err}</Alert> : null}
+      <Button onClick={enregistrer} loading={busy}>
+        Enregistrer mes numéros
+      </Button>
+    </Card>
+  );
+}

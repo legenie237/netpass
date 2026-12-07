@@ -1,0 +1,125 @@
+import React, { useEffect, useState } from 'react';
+import { ChevronDown, ChevronUp, Megaphone, Send, Trash2 } from 'lucide-react';
+import type { Lang } from '../types';
+
+interface Sent {
+  id: string;
+  text: string;
+  created_at: number;
+  to_vendors: boolean;
+  recipients: number;
+  read: number;
+}
+
+// Envoyer un message à tous ses revendeurs (affiché dans leur application)
+export function AnnouncePanel({ lang, base, admin = false }: { lang: Lang; base: string; admin?: boolean }) {
+  const t = (fr: string, en: string) => (lang === 'en' ? en : fr);
+  const url = base.replace(/\/resellers$/, '/announcements');
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<Sent[] | null>(null);
+  const [count, setCount] = useState({ recipients: 0, vendors: 0 });
+  const [text, setText] = useState('');
+  const [toVendors, setToVendors] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function load() {
+    const d = await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    setList(d?.announcements || []);
+    setCount({ recipients: d?.recipients || 0, vendors: d?.vendors || 0 });
+  }
+  useEffect(() => {
+    if (open && list === null) load();
+  }, [open]);
+
+  async function send() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, to_vendors: admin && toVendors }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) setMsg({ ok: false, text: d.error || t('Une erreur est survenue.', 'Something went wrong.') });
+      else {
+        setMsg({ ok: true, text: t(`Message envoyé à ${d.recipients} personne(s).`, `Message sent to ${d.recipients} people.`) });
+        setText('');
+        load();
+      }
+    } catch {
+      setMsg({ ok: false, text: t('Erreur réseau.', 'Network error.') });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(id: string) {
+    await fetch(`${url}/${id}`, { method: 'DELETE' }).catch(() => null);
+    load();
+  }
+  const when = (ts: number) =>
+    new Date(ts * 1000).toLocaleString(lang === 'en' ? 'en-US' : 'fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <div className="rounded-xl border border-[#137C7C]/50 bg-[#041313]">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="w-full flex items-center gap-2 px-4 py-3 text-left cursor-pointer">
+        <Megaphone className="w-4 h-4 text-[#19C7C8] shrink-0" />
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm font-semibold">{t('Message à tous mes revendeurs', 'Message to all my resellers')}</span>
+          <span className="block text-[11px] text-[#9FC0C0]">{t('Il s’affiche dans leur application', 'It shows up in their app')}</span>
+        </span>
+        {open ? <ChevronUp className="w-4 h-4 text-[#9FC0C0]" /> : <ChevronDown className="w-4 h-4 text-[#9FC0C0]" />}
+      </button>
+      {open && (
+        <div className="px-4 pb-4 space-y-3 border-t border-[#0B3333] pt-3">
+          <textarea
+            value={text}
+            maxLength={600}
+            rows={3}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={t('Ex : Nouveau forfait Semaine à 2 500 F dès demain !', 'E.g. New weekly plan at 2,500 F from tomorrow!')}
+            className="w-full rounded-xl border border-[#0B3333] bg-[#061B1B] px-3 py-2.5 text-sm text-white placeholder:text-[#5E8585] focus:outline-none focus:border-[#137C7C] resize-y"
+          />
+          {admin && count.vendors > 0 && (
+            <label className="flex items-center gap-2 text-xs text-[#9FC0C0] cursor-pointer">
+              <input type="checkbox" checked={toVendors} onChange={(e) => setToVendors(e.target.checked)} className="accent-[#137C7C]" />
+              {t(`Envoyer aussi aux ${count.vendors} vendeur(s)`, `Also send to the ${count.vendors} vendor(s)`)}
+            </label>
+          )}
+          <button
+            type="button"
+            disabled={busy || text.trim().length < 2}
+            onClick={send}
+            className="w-full h-10 rounded-xl bg-[#137C7C] hover:bg-[#159595] disabled:opacity-50 text-sm font-bold text-white inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Send className="w-4 h-4" />
+            {t(`Envoyer à mes ${count.recipients} revendeur(s)`, `Send to my ${count.recipients} reseller(s)`)}
+          </button>
+          {msg && (
+            <p className={`text-xs rounded-lg px-3 py-2 ${msg.ok ? 'bg-[#4ADE80]/10 text-[#7FE8A8]' : 'bg-[#D92D20]/15 text-[#FF8A8A]'}`}>{msg.text}</p>
+          )}
+          {list && list.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[11px] text-[#5E8585]">{t('Messages envoyés', 'Sent messages')}</div>
+              {list.map((a) => (
+                <div key={a.id} className="rounded-lg bg-[#061B1B] border border-[#0B3333] p-2.5 flex items-start gap-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs text-white whitespace-pre-wrap break-words">{a.text}</div>
+                    <div className="text-[10px] text-[#5E8585] mt-1">
+                      {when(a.created_at)} · {t('lu par', 'read by')} {a.read}/{a.recipients}
+                      {a.to_vendors ? ` · ${t('vendeurs inclus', 'vendors included')}` : ''}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => remove(a.id)} aria-label={t('Supprimer', 'Delete')} className="w-7 h-7 shrink-0 flex items-center justify-center text-[#FF8A8A] cursor-pointer">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
