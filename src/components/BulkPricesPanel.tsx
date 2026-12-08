@@ -213,7 +213,7 @@ export function BulkPricesPanel({
                   'Choose what you earn on top of your price. Your resellers pay this price for each plan.'
                 )
               : t(
-                  'Choisissez ce que vous gagnez en plus du prix Geny, avec un prix pour vos distributeurs et un autre pour vos revendeurs simples. Chacun fixe ensuite son propre prix client.',
+                  'Choisissez ce que vous gagnez en plus du prix Geny, avec un prix pour vos distributeurs et un autre pour vos revendeurs simples. Chacun paie exactement ce prix.',
                   'Choose what you earn on top of the Geny price. Your resellers pay this price; your distributors also set their own customer price.'
                 )}
           </div>
@@ -262,9 +262,9 @@ export function BulkPricesPanel({
               </div>
               <div className="text-[#9FC0C0]">
                 {promoted
-                  ? t('Vos revendeurs paient ce prix. Ils peuvent vendre plus cher et garder la différence.', 'Your resellers pay this price. They can sell higher and keep the difference.')
+                  ? t('Vos revendeurs paient ce prix. Vous gagnez la différence sur chacun de leurs achats.', 'Your resellers pay this price. You earn the difference on each of their purchases.')
                   : t(
-                      'Il paie ce prix. Il peut choisir un prix client plus haut et garder la différence. Un prix fixé pour une personne précise (fiche du revendeur) passe toujours avant.',
+                      'Il paie exactement ce prix. Un distributeur gagne seulement sur les achats de ses revendeurs. Un prix fixé pour une personne précise (sa fiche) passe toujours avant.',
                       'A simple reseller pays this price. A distributor chooses their own customer price and keeps the difference.'
                     )}
               </div>

@@ -1133,13 +1133,9 @@ function resellerPlanPrice(store: StoreData, r: ResellerRecord | null | undefine
   if (isFree) return 0;
   const { def, maxP } = planBounds(plan);
   if (!r) return def;
-  const base = resellerBasePrice(store, r, plan);
-  // Son propre prix client (07/12) : jamais sous ce qu'il paie ; l'écart est son gain
-  const mien = ownSellPrice(r, plan);
-  if (mien !== null) return Math.min(Math.max(mien, base), maxP);
-  // Revendeur simple sans prix à lui : il vend au prix fixé par son vendeur ou son distributeur, sans gain
-  if (!r.promoted) return Math.min(base, maxP);
-  return Math.min(Math.max(ownRawPrice(r, plan), base), maxP);
+  // Règle du 08/12 : chacun (distributeur, sous-distributeur, revendeur) paie exactement le prix fixé au-dessus de lui.
+  // Personne ne gagne sur son propre achat : son bénéfice, il le prend directement auprès de son client (OM / MoMo).
+  return Math.min(resellerBasePrice(store, r, plan), maxP);
 }
 // Découpe d'une vente réussie en parts qui s'additionnent exactement au prix payé par le client
 function splitOrder(store: StoreData, o: StoredOrder): OrderPart[] {
@@ -2068,9 +2064,9 @@ app.get('/api/v1/portal/me', async (req, res) => {
     ...(session.role === 'vendor' ? { vendor_key_configured: Boolean(vendorRec?.api_key) } : {}),
     ...(reseller?.promoted && resellerLevel(store, reseller) <= 2 ? { promoted: true, level: resellerLevel(store, reseller) } : {}),
     ...(reseller && !reseller.promoted ? { level: resellerLevel(store, reseller) } : {}),
-    ...(reseller && !reseller.promoted && (() => { const e = resellerEarnings(store, reseller.login); return e.available + e.pending > 0; })() ? { retirable: true } : {}),
+    // 08/12 : les revendeurs simples n'ont plus de gains ni de retraits dans Netpass (ils gagnent directement auprès de leurs clients)
     ...(reseller?.parent ? { parent_name: store.resellers[reseller.parent]?.name || reseller.parent } : {}),
-    ...(reseller && (reseller.owner || reseller.promoted || reseller.parent || Object.keys(reseller.base_prices || {}).length)
+    ...(reseller?.promoted
       ? { gains_enabled: true }
       : {}),
     ...OFFICIAL_ASSETS,
@@ -2764,6 +2760,7 @@ app.post('/api/v1/account/withdrawals', requireAuth, async (req, res) => {
   const store = getStore();
   const me = session.role === 'reseller' ? store.resellers[session.login] : null;
   if (!me) return res.status(403).json({ error: 'Réservé aux revendeurs.', code: 'forbidden' });
+  if (!me.promoted) return res.status(403).json({ error: 'Les revendeurs simples ne retirent pas dans Netpass : votre bénéfice, vous le prenez directement auprès de vos clients.', code: 'simple_no_withdrawal' });
   const amount = Math.round(Number(req.body?.amount));
   const phone = normalizeCmPhone9(String(req.body?.phone || ''));
   if (!phone) {
@@ -2862,6 +2859,27 @@ app.get(['/api/v1/portal/admin/withdrawals', '/api/v1/vendor/withdrawals'], requ
 // 07/12 « prix selon le rang » : les prix déjà fixés pour UNE personne (différents du prix général) deviennent
 // des « prix pour lui » que « Prix pour tous » n'écrase plus. Rien ne change dans les prix appliqués aujourd'hui.
 // Une seule fois par compte (specific_prices présent = déjà fait).
+// 08/12 : bilan au démarrage des revendeurs simples qui avaient encore des gains non retirés (plus de retrait pour eux)
+function bilanGainsSimples() {
+  try {
+    const store = getStore();
+    let n = 0;
+    let total = 0;
+    const qui: string[] = [];
+    for (const r of Object.values(store.resellers)) {
+      if (r.promoted) continue;
+      const e = resellerEarnings(store, r.login);
+      const reste = e.available + e.pending;
+      if (reste <= 0) continue;
+      n++;
+      total += reste;
+      if (qui.length < 15) qui.push(`${r.login}=${reste}`);
+    }
+    console.log(`[prix] règle du 08/12 : ${n} revendeurs simples avaient encore ${total} F de gains non retirés${qui.length ? ` (${qui.join(', ')}${n > qui.length ? '…' : ''})` : ''}`);
+  } catch (e: any) {
+    console.warn('[prix] bilan gains simples impossible :', e?.message || e);
+  }
+}
 function prixSelonRang() {
   const store = getStore();
   let comptes = 0;
@@ -3688,6 +3706,11 @@ app.get('/api/shop/catalog', requireAuth, resolveApiCtx, async (req, res) => {
       };
       if (session.role === 'admin' || session.role === 'vendor') {
         planOut.wholesale_fcfa = rp.wholesale_price;
+      } else {
+        // 08/12 : un revendeur / distributeur ne voit que SON prix (pas le prix public ni la plage Geny)
+        delete planOut.public_price;
+        delete planOut.customer_price;
+        if (!isFree) planOut.max_fcfa = planBounds(rp).maxP;
       }
       return planOut;
     });
@@ -3884,7 +3907,7 @@ app.post('/api/shop/orders', requireAuth, resolveApiCtx, async (req, res) => {
     const maxP = Number(plan.customer_price.max);
     const prixVendeur = reseller ? null : sellerOwnPrice(store, session, plan);
     if (prixVendeur !== null) finalCustomerPrice = prixVendeur;
-    if (reseller && (typeof reseller.custom_prices?.[plan.id] === 'number' || reseller.parent || hasExplicitBase(reseller, plan) || ownSellPrice(reseller, plan) !== null || (reseller.promoted && supplierPrice(store, reseller.owner, plan) !== null))) {
+    if (reseller) {
       finalCustomerPrice = resellerPlanPrice(store, reseller, plan);
     } else if (typeof req.body?.customer_price === 'number') {
       const requestedPrice = Math.round(req.body.customer_price);
@@ -3931,7 +3954,7 @@ app.post('/api/shop/orders', requireAuth, resolveApiCtx, async (req, res) => {
     ...(ctx.tenant ? { tenant: ctx.tenant } : {}),
     ...(maintVendor ? { maint_vendor: maintVendor } : {}),
     ...(reseller && mode === 'direct' && !isFree
-      ? { reseller_share: Math.max(0, finalCustomerPrice - resellerBasePrice(store, reseller, plan)) }
+      ? { reseller_share: 0 } // 08/12 : pas de gain sur son propre achat
       : {}),
     ...uplineFields(store, reseller, plan, finalCustomerPrice, mode === 'direct' && !isFree),
   };
@@ -4414,7 +4437,6 @@ async function gridWarnings(store: StoreData, req: express.Request) {
       const cost = parent ? resellerBasePrice(store, store.resellers[parent], p) : Number(p.wholesale_price);
       const base = resellerBasePrice(store, r, p);
       if (base <= cost) me = true;
-      if (r.promoted && resellerPlanPrice(store, r, p) <= base) them = true;
     }
     if (me) out.zero_me.push(r.name || r.login);
     if (them) out.zero_them.push(r.name || r.login);
@@ -6684,7 +6706,8 @@ function resolveBotSeller(loginRaw: string, ignoreSwitch = false): { seller?: Bo
 function resellerBotBounds(store: StoreData, r: ResellerRecord, plan: any) {
   const { maxP } = planBounds(plan);
   const min = Math.min(resellerBasePrice(store, r, plan), maxP);
-  return { min, max: maxP, def: resellerPlanPrice(store, r, plan) };
+  // 08/12 : le bot d'un revendeur / distributeur vend au prix fixé par son vendeur (pas de gain dans Netpass)
+  return { min, max: min, def: min };
 }
 function botPlanPrice(store: StoreData, s: BotSeller, plan: any): number {
   if (s.reseller) {
@@ -6854,7 +6877,7 @@ async function botCreateOrder(s: BotSeller, plan: any, price: number, phone9: st
     wa_id: waId,
     ...(lineKey ? { wa_line: lineKey } : {}),
     ...(s.ctx.tenant ? { tenant: s.ctx.tenant } : {}),
-    ...(reseller ? { reseller_share: Math.max(0, price - resellerBasePrice(store, reseller, plan)) } : {}),
+    ...(reseller ? { reseller_share: 0 } : {}),
     ...uplineFields(store, reseller, plan, price, true),
   };
   saveStore(store, true);
@@ -8379,8 +8402,7 @@ app.get('/api/v1/bot/me', requireAuth, async (req, res) => {
     code: `NP-${session.login}`,
     link: botLinkFor(session.login),
     enabled: settings.enabled,
-    can_set_prices: true,
-    prices_note: session.role === 'reseller' ? 'reseller' : undefined,
+    can_set_prices: session.role !== 'reseller',
     status: r.seller ? 'ready' : r.reason,
     stats: { sales: ok.length, revenue: ok.reduce((t, o) => t + (Number(o.customer_price) || 0), 0), attempts: mine.length },
     plans: [],
@@ -8718,6 +8740,7 @@ async function startServer() {
 
   plusDeSousDistributeurs();
   prixSelonRang();
+  bilanGainsSimples();
   setTimeout(() => void controlerTousLesWebhooks('démarrage').catch((e) => console.warn('[webhooks] contrôle :', e?.message || e)), 20_000);
   const webhooksTimer = setInterval(() => void controlerTousLesWebhooks('toutes les 6 h').catch(() => undefined), 6 * 3600_000);
   webhooksTimer.unref?.();

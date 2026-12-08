@@ -49,14 +49,15 @@ export function outilsDe(me: PortalMe): Outil[] {
       { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
+  const botRevendeur: Outil = { id: 'bot', titre: 'Bot WhatsApp', sous: 'Brancher mon WhatsApp, choisir les forfaits du bot' };
   if (me.promoted)
     return [
-      mesPrix,
-      bot,
+      botRevendeur,
       { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
-  return [mesPrix, bot];
+  // 08/12 : un revendeur ou distributeur paie le prix fixé au-dessus de lui ; pas de « prix de vente » à régler ici
+  return [botRevendeur];
 }
 
 function contenu(me: PortalMe, id: OutilId, onRefresh: () => void) {
