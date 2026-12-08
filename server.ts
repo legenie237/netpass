@@ -339,6 +339,7 @@ interface Announcement {
   author_name: string;
   text: string;
   to_vendors?: boolean; // annonce de l'admin aussi envoyée aux vendeurs
+  to_network?: boolean; // 08/12 : à tout le réseau (tous les niveaux en dessous ; admin = tout le monde, vendeurs compris)
   created_at: number;
   read_by: string[];
 }
@@ -4561,7 +4562,34 @@ app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, (req, res) => {
 
 // ── Annonces : un message envoyé à tous ses revendeurs (et aux vendeurs pour l'admin) ──
 const ANNOUNCE_ROUTES = ['/api/v1/portal/admin/announcements', '/api/v1/vendor/announcements', '/api/v1/reseller/announcements'];
+// Le compte r est-il en dessous de `parent` (à n'importe quel niveau) ?
+function sousDe(store: StoreData, r: ResellerRecord, parent: string): boolean {
+  let p = r.parent;
+  for (let i = 0; p && i < 5; i++) {
+    if (p === parent) return true;
+    p = store.resellers[p]?.parent;
+  }
+  return false;
+}
+function estDestinataire(store: StoreData, a: Announcement, role: 'reseller' | 'vendor', login: string): boolean {
+  const [owner, parent] = a.scope.split('|');
+  if (role === 'vendor') return !owner && !parent && Boolean(a.to_vendors || a.to_network);
+  const r = store.resellers[login];
+  if (!r) return false;
+  if (a.to_network) {
+    if (!owner && !parent) return true; // admin : tout le monde
+    if ((r.owner || '') !== owner) return false;
+    return parent ? sousDe(store, r, parent) : true;
+  }
+  return (r.owner || '') === owner && (parent ? r.parent === parent : !r.parent);
+}
 function announcementRecipients(store: StoreData, a: Announcement): string[] {
+  if (a.to_network) {
+    const list = Object.values(store.resellers).filter((r) => estDestinataire(store, a, 'reseller', r.login)).map((r) => r.login);
+    const [o, p] = a.scope.split('|');
+    if (!o && !p) list.push(...Object.keys(store.vendors));
+    return list;
+  }
   const [owner, parent] = a.scope.split('|');
   const list = Object.values(store.resellers)
     .filter((r) => (r.owner || '') === owner && (parent ? r.parent === parent : !r.parent))
@@ -4577,9 +4605,11 @@ app.get(ANNOUNCE_ROUTES, requireAuth, requireResellerManager, (req, res) => {
     .sort((a, b) => b.created_at - a.created_at)
     .map((a) => {
       const to = announcementRecipients(store, a);
-      return { id: a.id, text: a.text, created_at: a.created_at, to_vendors: Boolean(a.to_vendors), recipients: to.length, read: to.filter((l) => a.read_by.includes(l)).length };
+      return { id: a.id, text: a.text, created_at: a.created_at, to_vendors: Boolean(a.to_vendors), to_network: Boolean(a.to_network), recipients: to.length, read: to.filter((l) => a.read_by.includes(l)).length };
     });
-  return res.json({ announcements: list, recipients: directResellers(store, req).length, vendors: managerOwner(req) || managerParent(req) ? 0 : Object.keys(store.vendors).length });
+  const key2 = priceGridKey(req);
+  const reseau = announcementRecipients(store, { id: '', scope: key2, author_name: '', text: '', to_network: true, created_at: 0, read_by: [] }).length;
+  return res.json({ announcements: list, recipients: directResellers(store, req).length, network: reseau, vendors: managerOwner(req) || managerParent(req) ? 0 : Object.keys(store.vendors).length });
 });
 app.post(ANNOUNCE_ROUTES, requireAuth, requireResellerManager, (req, res) => {
   const session: SessionRecord = (req as any).session;
@@ -4596,6 +4626,7 @@ app.post(ANNOUNCE_ROUTES, requireAuth, requireResellerManager, (req, res) => {
     author_name: String(session.name || session.login).slice(0, 80),
     text,
     ...(session.role === 'admin' && req.body?.to_vendors ? { to_vendors: true } : {}),
+    ...(req.body?.to_network ? { to_network: true } : {}),
     created_at: Math.floor(Date.now() / 1000),
     read_by: [],
   };
@@ -4613,15 +4644,9 @@ app.delete(ANNOUNCE_ROUTES.map((r) => `${r}/:id`), requireAuth, requireResellerM
 });
 // Côté revendeur (ou vendeur) : les annonces reçues
 function announcementsFor(store: StoreData, session: SessionRecord): Announcement[] {
-  let keys: string[] = [];
-  if (session.role === 'reseller') {
-    const r = store.resellers[session.login];
-    if (!r) return [];
-    keys = [`${r.owner || ''}|${r.parent || ''}`];
-  } else if (session.role === 'vendor') keys = ['|'];
-  else return [];
+  if (session.role !== 'reseller' && session.role !== 'vendor') return [];
   return Object.values(store.announcements || {})
-    .filter((a) => keys.includes(a.scope) && (session.role !== 'vendor' || a.to_vendors))
+    .filter((a) => estDestinataire(store, a, session.role as 'reseller' | 'vendor', session.login))
     .sort((a, b) => b.created_at - a.created_at)
     .slice(0, 20);
 }
