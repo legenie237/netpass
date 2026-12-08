@@ -39,9 +39,7 @@ http.createServer((req,res)=>{
       return send(200,o);}
     return send(404,{code:'not_found'});
   }
-  if(u==='/account') return send(200,{object:'account',id:'pt_'+tag,livemode:false,modes:{direct:true,wallet:true},balances:{currency:'XAF',wallet:50000,earnings:12500},limits:{wallet_spent_today:3000,wallet_daily_cap:null,direct_opened_today:42,direct_daily_cap:500},webhook:{url:'https://netpass01.com/api/webhooks/geny',enabled:true}});
-  if(u==='/orders'&&req.method==='GET') return send(200,{object:'list',data:Object.values(orders[k]),has_more:false});
-  if(u==='/ledger'||u==='/events') return send(200,{object:'list',data:[],has_more:false});
+  if(u==='/account') return send(200,{object:'account',id:'pt_'+tag,livemode:false,modes:{direct:true,wallet:true},balances:{currency:'XAF',wallet:50000}});
   if(u==='/plans') return send(200,plansFor(k));
   if(u==='/orders'&&req.method==='POST'){
     const body=JSON.parse(b); const plan=plansFor(k).data.find(p=>p.id===body.plan_id);
@@ -59,8 +57,7 @@ http.createServer((req,res)=>{
   if(u==='/webhook'&&req.method==='PUT'){const bd=JSON.parse(b||'{}'); hooks[k]={url:bd.url,secret:'whsec_'+crypto.randomBytes(16).toString('hex')}; return send(200,{url:bd.url,enabled:true,secret:hooks[k].secret});}
   if(u==='/webhook'&&req.method==='DELETE'){delete hooks[k]; return send(200,{ok:true});}
   if(u==='/webhook/test'){ if(!hooks[k]) return send(409,{code:'webhook_not_configured'}); deliver(k,{id:'evt_ping'+Date.now(),type:'ping',data:{object:{object:'ping'}}}).then(c=>{calls.push(tag+' PING-DELIVERED '+c);fs.writeFileSync(process.argv[2],calls.join('\n'));}); return send(202,{event_id:'evt_x'});}
-  if(u==='/codes/lookup'){ const bd=JSON.parse(b||'{}'); const c=String(bd.code||''); if(c.endsWith('X')) return send(422,{code:'topup_refused',error:'Ce code a expiré.'});
-    return send(200,{object:'code',rechargeable:true,owner:tag,balance:{plan_name:'Semaine 5 Go',status:'active',quota_bytes:5e9,remaining_bytes:3.1e9,expires_at:Math.floor(Date.now()/1000)+5*86400,trial:false,devices_online:2,device_limit:3,devices:[{name:'Galaxy A14',system:'Android 14',app_version:'2.1.0',activated_at:Math.floor(Date.now()/1000)-86400,last_seen:Math.floor(Date.now()/1000)-30},{name:'Tecno Spark 20',system:'Android 13',app_version:'2.1.0',activated_at:Math.floor(Date.now()/1000)-80000,last_seen:Math.floor(Date.now()/1000)-60},{name:'iPhone 12',system:'iOS 18',app_version:'2.0.4',activated_at:Math.floor(Date.now()/1000)-70000,last_seen:Math.floor(Date.now()/1000)-50000}]},plans:[]});}
+  if(u==='/codes/lookup') return send(200,{code:'GENY-X',owner:tag});
   send(404,{code:'not_found'});
   });
 }).listen(18093);
