@@ -5101,7 +5101,7 @@ function loginFromName(name: string): string {
 const LIMITES_RESEAU = {
   vendeur: { distributeurs: 20, revendeurs: 50 },
   distributeur: { distributeurs: 0, revendeurs: 10 },
-  distributeurAdmin: { distributeurs: 5, revendeurs: 10 },
+  distributeurAdmin: { distributeurs: 15, revendeurs: 20 },
   sousDistributeur: { distributeurs: 0, revendeurs: 10 },
 };
 // Distributeur direct de l'admin (pas d'un vendeur) : lui seul peut nommer des sous-distributeurs
