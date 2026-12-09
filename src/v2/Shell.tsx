@@ -8,7 +8,8 @@ import { Compte } from './Compte';
 import { Reseau } from './Reseau';
 import { Vendre } from './Vendre';
 import { Ventes } from './Ventes';
-import { Alert, Icon } from './ui';
+import { Transactions } from './Transactions';
+import { Alert, Icon, Segments } from './ui';
 import { Cloche } from './Notifications';
 import { IphoneNpvAdminPanel } from '../components/iphone/IphoneNpvAdminPanel';
 import { IphoneNpvResellerPanel } from '../components/iphone/IphoneNpvResellerPanel';
@@ -116,7 +117,11 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
         ) : tab === 'vendre' ? (
           <Vendre key={recharge} me={me} onPhonesSaved={onRefresh} recharger={recharge > 0} />
         ) : tab === 'ventes' ? (
-          <Ventes showGain={me.role !== 'reseller' || Boolean(me.promoted)} />
+          me.role === 'admin' || me.role === 'vendor' ? (
+            <VentesEtReseau role={me.role} />
+          ) : (
+            <Ventes showGain={me.role !== 'reseller' || Boolean(me.promoted)} />
+          )
         ) : tab === 'reseau' ? (
           <Reseau me={me} ouvrirAjout={ajout} onAjoutOuvert={() => setAjout(false)} />
         ) : tab === 'argent' ? (
@@ -151,6 +156,25 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
           ))}
         </div>
       </nav>
+    </div>
+  );
+}
+
+// Admin et vendeur : « Mes ventes » (comme avant) ou « Tout mon réseau » (ventes + retraits de tout le réseau)
+function VentesEtReseau({ role }: { role: 'admin' | 'vendor' }) {
+  const [vue, setVue] = useState<'ventes' | 'reseau'>(() => (sessionStorage.getItem('np_ventes_vue') === 'reseau' ? 'reseau' : 'ventes'));
+  useEffect(() => sessionStorage.setItem('np_ventes_vue', vue), [vue]);
+  return (
+    <div className="flex flex-col gap-3">
+      <Segments
+        value={vue}
+        onChange={setVue}
+        items={[
+          { id: 'ventes', label: 'Mes ventes' },
+          { id: 'reseau', label: 'Tout mon réseau' },
+        ]}
+      />
+      {vue === 'ventes' ? <Ventes showGain /> : <Transactions role={role} />}
     </div>
   );
 }
