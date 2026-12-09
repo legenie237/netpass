@@ -375,6 +375,39 @@ function sanitizeLogin(raw: unknown): string {
     .toLowerCase();
 }
 
+export function getDirectTeamMembers(
+  session: { login?: unknown; role?: string; isSuperAdmin?: boolean } | null | undefined,
+  allPortal: PortalResellerSummary[]
+): PortalResellerSummary[] {
+  if (!session) return [];
+  const callerLogin = sanitizeLogin(session.login);
+  if (!callerLogin) return [];
+  if (session.isSuperAdmin) {
+    return allPortal.filter((item) => {
+      const itemLogin = sanitizeLogin(item.login);
+      if (!itemLogin || itemLogin === callerLogin) return false;
+      return item.account_kind === 'api_partner'
+        || (!item.owner && !item.parent_login);
+    });
+  }
+  if (session.role === 'vendor') {
+    return allPortal.filter((item) => {
+      const itemLogin = sanitizeLogin(item.login);
+      if (!itemLogin || itemLogin === callerLogin) return false;
+      return sanitizeLogin(String(item.owner || '')) === callerLogin
+        && sanitizeLogin(String(item.parent_login || item.parent_tenant_id || item.tenant_id || '')) === callerLogin;
+    });
+  }
+  if (session.role === 'reseller') {
+    return allPortal.filter((item) => {
+      const itemLogin = sanitizeLogin(item.login);
+      if (!itemLogin || itemLogin === callerLogin) return false;
+      return sanitizeLogin(String(item.parent_login || item.parent_tenant_id || '')) === callerLogin;
+    });
+  }
+  return [];
+}
+
 function sanitizeUsername(raw: string): string {
   return raw
     .trim()
@@ -1178,36 +1211,6 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       alert_threshold_gb: Number.isFinite(Number(rec?.alert_threshold_gb)) ? Number(rec?.alert_threshold_gb) : 10,
       updated_at: rec?.updated_at || 0,
     };
-  }
-
-  function getDirectTeamMembers(session: any): PortalResellerSummary[] {
-    const callerLogin = sanitizeLogin(session.login);
-    if (!session) return [];
-    const allPortal = deps.listPortalResellers();
-    if (session.isSuperAdmin) {
-      return allPortal.filter((item) => {
-        const itemLogin = sanitizeLogin(item.login);
-        if (!itemLogin || itemLogin === callerLogin) return false;
-        return item.account_kind === 'api_partner'
-          || (!item.owner && !item.parent_login);
-      });
-    }
-    if (session.role === 'vendor') {
-      return allPortal.filter((item) => {
-        const itemLogin = sanitizeLogin(item.login);
-        if (!itemLogin || itemLogin === callerLogin) return false;
-        return sanitizeLogin(String(item.owner || '')) === callerLogin
-          && !item.parent_login;
-      });
-    }
-    if (session.role === 'reseller') {
-      return allPortal.filter((item) => {
-        const itemLogin = sanitizeLogin(item.login);
-        if (!itemLogin || itemLogin === callerLogin) return false;
-        return sanitizeLogin(String(item.parent_login || item.parent_tenant_id || '')) === callerLogin;
-      });
-    }
-    return [];
   }
 
   function appendLedger(st: IphoneNpvStore, entry: Omit<IphoneLedgerEntry, 'id' | 'created_at'>) {
@@ -2353,7 +2356,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       || (session.role === 'reseller' && mePortal?.account_kind === 'distributor')
     );
     const teamMembers = canManageTeam
-      ? getDirectTeamMembers(session)
+      ? getDirectTeamMembers(session, deps.listPortalResellers())
           .map((member) => {
             const memberKey = sanitizeLogin(member.login);
             const memberStats = getResellerStats(st, memberKey);
@@ -2459,7 +2462,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     if (!targetLogin || targetLogin === callerLogin) {
       return res.status(400).json({ error: 'Identifiant du membre invalide.' });
     }
-    const directMembers = getDirectTeamMembers(session);
+    const directMembers = getDirectTeamMembers(session, deps.listPortalResellers());
     const matched = directMembers.find((m) => sanitizeLogin(m.login) === targetLogin);
     if (!matched) {
       return res.status(403).json({
@@ -2520,7 +2523,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     if (!targetLogin || targetLogin === callerLogin) {
       return res.status(400).json({ error: 'Identifiant du membre invalide.' });
     }
-    const directMembers = getDirectTeamMembers(session);
+    const directMembers = getDirectTeamMembers(session, deps.listPortalResellers());
     const matched = directMembers.find((m) => sanitizeLogin(m.login) === targetLogin);
     if (!matched) {
       return res.status(403).json({
