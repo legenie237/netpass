@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { Stockage } from './server/stockage.ts';
 import { appareilsDuCode } from './server/appareils.ts';
+import { createIphoneNpvModule } from './src/components/iphone/iphoneNpvModule.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -8288,6 +8289,52 @@ app.get('/geny-shop-vps.zip', (_req, res) => {
 app.all('/api/v1/portal/*', (_req, res) => {
   res.status(404).json({ error: 'Route inconnue.', code: 'not_found' });
 });
+
+// ── Espace iPhone / NPV Tunnel ─────────────────────────────────────────────
+const iphoneNpv = createIphoneNpvModule({
+  dataDir: DATA_DIR,
+  requireAuth,
+  listPortalResellers: () => {
+    const store = getStore();
+    const rows: Array<{
+      login: string;
+      name: string;
+      enabled: boolean;
+      account_kind: 'api_partner' | 'distributor' | 'reseller';
+      tenant_id?: string;
+      parent_tenant_id?: string;
+      parent_name?: string;
+      parent_login?: string;
+    }> = [];
+    for (const [login, reseller] of Object.entries(store.resellers)) {
+      rows.push({
+        login,
+        name: reseller.name || login,
+        enabled: reseller.enabled,
+        account_kind: reseller.promoted ? 'distributor' : 'reseller',
+        tenant_id: reseller.parent || 'primary',
+        parent_tenant_id: reseller.parent || 'primary',
+        parent_name: reseller.parent || 'Principal',
+        parent_login: reseller.parent || '',
+      });
+    }
+    for (const [login, vendor] of Object.entries(store.vendors)) {
+      if (!login || store.resellers[login]) continue;
+      rows.push({
+        login,
+        name: vendor.name || login,
+        enabled: vendor.enabled,
+        account_kind: 'api_partner',
+        tenant_id: 'primary',
+        parent_tenant_id: 'primary',
+        parent_name: 'Principal',
+        parent_login: '',
+      });
+    }
+    return rows;
+  },
+});
+app.use('/api/iphone', iphoneNpv.router);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 7. STATIC FRONTEND & VITE MIDDLEWARE (Dev vs Production)

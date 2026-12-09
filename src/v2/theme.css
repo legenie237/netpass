@@ -119,3 +119,26 @@ html:not(.np-sombre) .np-module { color: #0f172a; }
 html.np-sombre .border-amber-300:not(.np-module *) { border-color: #7c5a12; }
 html.np-sombre .text-red-900:not(.np-module *) { color: #fecaca; }
 html.np-sombre .text-amber-900\/80:not(.np-module *) { color: #fde68acc; }
+
+/* Module iPhone : couleurs Netpass au lieu du gris/noir neutre de la source. */
+html.np-sombre .np-module .bg-white { background-color: #132220; }
+html.np-sombre .np-module .bg-neutral-50 { background-color: #10201e; }
+html.np-sombre .np-module .bg-neutral-100 { background-color: #1a2d2b; }
+html.np-sombre .np-module .text-\[\#0A0A0A\] { color: #e8f1f0; }
+html.np-sombre .np-module .text-neutral-500 { color: #8ea6a3; }
+html.np-sombre .np-module .text-neutral-600 { color: #a9bfbc; }
+html.np-sombre .np-module .border-neutral-100,
+html.np-sombre .np-module .border-neutral-200,
+html.np-sombre .np-module .border-neutral-300,
+html.np-sombre .np-module .divide-neutral-100 > :not(:last-child),
+html.np-sombre .np-module .divide-neutral-200 > :not(:last-child) { border-color: #223936; }
+html.np-sombre .np-module .bg-\[\#0A0A0A\],
+html.np-sombre .np-module .hover\:bg-neutral-50:hover { background-color: #0f766e; }
+html.np-sombre .np-module .hover\:bg-neutral-50:hover { background-color: #1a2d2b; }
+
+.np-module .text-\[\#16A34A\] { color: #15803d; }
+.np-module .text-\[\#DC2626\] { color: #b91c1c; }
+.np-module .text-\[\#D97706\] { color: #b45309; }
+.np-module .bg-\[\#16A34A\] { background-color: #15803d; }
+.np-module .bg-\[\#DC2626\] { background-color: #dc2626; }
+.np-module .rounded-lg { border-radius: 0.75rem; }

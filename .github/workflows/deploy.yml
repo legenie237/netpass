@@ -1,0 +1,107 @@
+name: Build and deploy Netpass to VPS
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netpass-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Package release
+        run: |
+          tar \
+            --exclude='./.git' \
+            --exclude='./.data' \
+            --exclude='./.env' \
+            --exclude='./node_modules' \
+            -czf "$RUNNER_TEMP/netpass-${GITHUB_SHA}.tar.gz" .
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          test -n "$VPS_SSH_PRIVATE_KEY" || { echo "Missing VPS_SSH_PRIVATE_KEY secret" >&2; exit 1; }
+          test -n "$VPS_KNOWN_HOSTS" || { echo "Missing VPS_KNOWN_HOSTS secret" >&2; exit 1; }
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$HOME/.ssh/netpass_deploy"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/netpass_deploy" "$HOME/.ssh/known_hosts"
+
+      - name: Deploy and restart service
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ vars.VPS_PORT }}
+          VPS_APP_DIR: ${{ vars.VPS_APP_DIR }}
+          VPS_SERVICE_NAME: ${{ vars.VPS_SERVICE_NAME }}
+          APP_PORT: ${{ vars.APP_PORT }}
+        run: |
+          set -euo pipefail
+          : "${VPS_HOST:?Missing VPS_HOST secret}"
+          : "${VPS_USER:?Missing VPS_USER secret}"
+          VPS_PORT="${VPS_PORT:-22}"
+          VPS_APP_DIR="${VPS_APP_DIR:-/opt/geny-shop}"
+          VPS_SERVICE_NAME="${VPS_SERVICE_NAME:-geny-shop}"
+          APP_PORT="${APP_PORT:-3000}"
+          RELEASE="netpass-${GITHUB_SHA}.tar.gz"
+
+          [[ "$VPS_PORT" =~ ^[0-9]+$ ]] || { echo "VPS_PORT must be numeric" >&2; exit 1; }
+          [[ "$APP_PORT" =~ ^[0-9]+$ ]] || { echo "APP_PORT must be numeric" >&2; exit 1; }
+          [[ "$VPS_APP_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "VPS_APP_DIR must be an absolute path using only /, letters, digits, dot, underscore, and hyphen" >&2; exit 1; }
+          [[ "$VPS_APP_DIR" != *"/../"* && "$VPS_APP_DIR" != */.. ]] || { echo "VPS_APP_DIR must not contain parent-directory segments" >&2; exit 1; }
+          [[ "$VPS_SERVICE_NAME" =~ ^[A-Za-z0-9_.@-]+$ ]] || { echo "Invalid VPS_SERVICE_NAME" >&2; exit 1; }
+
+          SSH=(ssh -p "$VPS_PORT" -i "$HOME/.ssh/netpass_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+          SCP=(scp -P "$VPS_PORT" -i "$HOME/.ssh/netpass_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+          "${SCP[@]}" "$RUNNER_TEMP/$RELEASE" "$VPS_USER@$VPS_HOST:/tmp/$RELEASE"
+          "${SSH[@]}" "$VPS_USER@$VPS_HOST" bash -s -- "$VPS_APP_DIR" "$VPS_SERVICE_NAME" "$APP_PORT" "$GITHUB_SHA" <<'REMOTE'
+          set -euo pipefail
+          app_dir=$1
+          service_name=$2
+          app_port=$3
+          sha=$4
+          archive="/tmp/netpass-${sha}.tar.gz"
+
+          if [[ ! -d "$app_dir" || ! -f "$app_dir/.env" ]]; then
+            echo "Expected an installed app and its .env at $app_dir; perform the one-time VPS setup first." >&2
+            exit 1
+          fi
+
+          tar -xzf "$archive" -C "$app_dir" --no-same-owner
+          rm -f "$archive"
+          cd "$app_dir"
+          npm ci --include=dev
+          sudo -n systemctl restart "$service_name"
+          sudo -n systemctl is-active --quiet "$service_name"
+          curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 2 \
+            "http://127.0.0.1:${app_port}/api/health" >/dev/null
+          REMOTE
