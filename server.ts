@@ -8301,6 +8301,7 @@ const iphoneNpv = createIphoneNpvModule({
       name: string;
       enabled: boolean;
       account_kind: 'api_partner' | 'distributor' | 'reseller';
+      owner?: string | null;
       tenant_id?: string;
       parent_tenant_id?: string;
       parent_name?: string;
@@ -8312,10 +8313,15 @@ const iphoneNpv = createIphoneNpvModule({
         name: reseller.name || login,
         enabled: reseller.enabled,
         account_kind: reseller.promoted ? 'distributor' : 'reseller',
-        tenant_id: reseller.parent || 'primary',
-        parent_tenant_id: reseller.parent || 'primary',
-        parent_name: reseller.parent || 'Principal',
-        parent_login: reseller.parent || '',
+        owner: reseller.owner || null,
+        tenant_id: reseller.parent || reseller.owner || 'primary',
+        parent_tenant_id: reseller.parent || reseller.owner || 'primary',
+        parent_name: reseller.parent
+          ? store.resellers[reseller.parent]?.name || reseller.parent
+          : reseller.owner
+            ? store.vendors[reseller.owner]?.name || reseller.owner
+            : 'Principal',
+        parent_login: reseller.parent || reseller.owner || '',
       });
     }
     for (const [login, vendor] of Object.entries(store.vendors)) {

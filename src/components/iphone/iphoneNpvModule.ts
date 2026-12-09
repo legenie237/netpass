@@ -164,6 +164,7 @@ export interface PortalResellerSummary {
   name: string;
   enabled: boolean;
   account_kind?: PortalAccountKind;
+  owner?: string | null;
   tenant_id?: string;
   parent_tenant_id?: string;
   parent_name?: string;
@@ -1180,19 +1181,33 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   }
 
   function getDirectTeamMembers(session: any): PortalResellerSummary[] {
-    if (!session || session.role !== 'admin') return [];
     const callerLogin = sanitizeLogin(session.login);
-    const callerTenantId = session.isSuperAdmin
-      ? 'primary'
-      : String(session.tenantId || '').trim();
-    if (!callerTenantId) return [];
+    if (!session) return [];
     const allPortal = deps.listPortalResellers();
-    return allPortal.filter((item) => {
-      const itemLogin = sanitizeLogin(item.login);
-      if (!itemLogin || itemLogin === callerLogin) return false;
-      const parentTid = String(item.parent_tenant_id || 'primary').trim();
-      return parentTid === callerTenantId;
-    });
+    if (session.isSuperAdmin) {
+      return allPortal.filter((item) => {
+        const itemLogin = sanitizeLogin(item.login);
+        if (!itemLogin || itemLogin === callerLogin) return false;
+        return item.account_kind === 'api_partner'
+          || (!item.owner && !item.parent_login);
+      });
+    }
+    if (session.role === 'vendor') {
+      return allPortal.filter((item) => {
+        const itemLogin = sanitizeLogin(item.login);
+        if (!itemLogin || itemLogin === callerLogin) return false;
+        return sanitizeLogin(String(item.owner || '')) === callerLogin
+          && !item.parent_login;
+      });
+    }
+    if (session.role === 'reseller') {
+      return allPortal.filter((item) => {
+        const itemLogin = sanitizeLogin(item.login);
+        if (!itemLogin || itemLogin === callerLogin) return false;
+        return sanitizeLogin(String(item.parent_login || item.parent_tenant_id || '')) === callerLogin;
+      });
+    }
+    return [];
   }
 
   function appendLedger(st: IphoneNpvStore, entry: Omit<IphoneLedgerEntry, 'id' | 'created_at'>) {
@@ -1216,13 +1231,24 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     }
     const key = sanitizeLogin(login);
     const rec = st.resellers[key];
+    if ((role === 'vendor') && rec?.enabled) {
+      return {
+        enabled: true,
+        is_admin: false,
+        can_manage_team: true,
+        available_gb: Math.max(0, roundGb((rec.credited_gb || 0) - (rec.allocated_gb || 0))),
+        panel_configured: getEffectivePanelConfig(st).configured,
+      };
+    }
     if (!rec || !rec.enabled) {
       return { enabled: false, is_admin: false, can_manage_team: false, available_gb: 0 };
     }
+    const mePortal = deps.listPortalResellers().find((item) => sanitizeLogin(item.login) === key);
+    const canManageDistributorTeam = mePortal?.account_kind === 'distributor';
     return {
       enabled: true,
       is_admin: false,
-      can_manage_team: role === 'admin',
+      can_manage_team: role === 'admin' || (role === 'reseller' && canManageDistributorTeam),
       available_gb: Math.max(0, roundGb((rec.credited_gb || 0) - (rec.allocated_gb || 0))),
     };
   }
@@ -1248,6 +1274,16 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       return next();
     }
     const st = loadStore();
+    if (session.role === 'vendor') {
+      const rec = st.resellers[sanitizeLogin(session.login)];
+      if (!rec || !rec.enabled) {
+        return res.status(403).json({
+          error: 'L’Espace iPhone (NPV Tunnel) n’est pas activé sur votre compte vendeur. Demandez à l’administrateur de vous créditer.',
+          code: 'iphone_access_disabled',
+        });
+      }
+      return next();
+    }
     const rec = st.resellers[sanitizeLogin(session.login)];
     if (!rec || !rec.enabled) {
       return res.status(403).json({
@@ -2310,7 +2346,12 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
 
     const myLedger = st.ledger.filter((l) => l.reseller_login === login).slice(0, 200);
 
-    const canManageTeam = Boolean(!session.isSuperAdmin && session.role === 'admin');
+    const mePortal = deps.listPortalResellers().find((item) => sanitizeLogin(item.login) === login);
+    const canManageTeam = Boolean(
+      session.isSuperAdmin
+      || session.role === 'vendor'
+      || (session.role === 'reseller' && mePortal?.account_kind === 'distributor')
+    );
     const teamMembers = canManageTeam
       ? getDirectTeamMembers(session)
           .map((member) => {
@@ -2401,7 +2442,13 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   // Enable / disable Espace iPhone for a direct team member
   router.put('/reseller/team/:login/access', deps.requireAuth, requireIphoneAccess, (req, res) => {
     const session = (req as any).session;
-    if (!session || session.role !== 'admin') {
+    const mePortal = deps.listPortalResellers().find((item) => sanitizeLogin(item.login) === sanitizeLogin(session?.login));
+    const canManageTeam = Boolean(
+      session?.isSuperAdmin
+      || session?.role === 'vendor'
+      || (session?.role === 'reseller' && mePortal?.account_kind === 'distributor')
+    );
+    if (!session || !canManageTeam) {
       return res.status(403).json({
         error: 'Seuls les partenaires API et distributeurs autorisés peuvent gérer les accès de leur équipe.',
         code: 'forbidden',
@@ -2456,7 +2503,13 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   // Transfer or reclaim GB with a direct team member
   router.post('/reseller/team/:login/transfer-gb', deps.requireAuth, requireIphoneAccess, (req, res) => {
     const session = (req as any).session;
-    if (!session || session.role !== 'admin') {
+    const mePortal = deps.listPortalResellers().find((item) => sanitizeLogin(item.login) === sanitizeLogin(session?.login));
+    const canManageTeam = Boolean(
+      session?.isSuperAdmin
+      || session?.role === 'vendor'
+      || (session?.role === 'reseller' && mePortal?.account_kind === 'distributor')
+    );
+    if (!session || !canManageTeam) {
       return res.status(403).json({
         error: 'Seuls les partenaires API et distributeurs autorisés peuvent transférer des Go à leur équipe.',
         code: 'forbidden',

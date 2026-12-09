@@ -2486,6 +2486,34 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
 
               <div>
                 <label className="block text-xs font-semibold text-[#0A0A0A] mb-1.5">{t('Quantité (Go)', 'Amount (GB)')}</label>
+                {gbForm.mode === 'credit' && (data?.packages?.length || 0) > 0 && (
+                  <div className="mb-2">
+                    <div className="text-[11px] font-semibold text-neutral-600 mb-1.5">{t('Créditer sous forme de forfait', 'Credit as a package')}</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {data!.packages!.filter((pkg) => pkg.enabled).map((pkg) => (
+                        <button
+                          key={pkg.id}
+                          type="button"
+                          onClick={() => setGbForm((p) => ({
+                            ...p,
+                            gb: pkg.quota_gb,
+                            note: p.note || `${pkg.name} · ${pkg.quota_gb} Go · ${pkg.duration_days}j`,
+                          }))}
+                          className={`p-2 rounded-lg border text-left cursor-pointer ${
+                            gbForm.gb === pkg.quota_gb
+                              ? 'border-[#0A0A0A] bg-neutral-50'
+                              : 'border-neutral-200 bg-white hover:bg-neutral-50'
+                          }`}
+                        >
+                          <div className="text-xs font-bold text-[#0A0A0A] truncate">{pkg.name}</div>
+                          <div className="text-[11px] text-neutral-500 font-mono mt-0.5">
+                            {pkg.quota_gb} Go · {pkg.duration_days}j · {pkg.max_login} {t('app.', 'dev.')}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-1.5 mb-2">
                   {[10, 25, 50, 100, 250, 500].map((v) => (
                     <button
