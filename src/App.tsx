@@ -8,6 +8,7 @@ const VendorSpace = lazy(() => import('./components/VendorSpace').then((m) => ({
 // Netpass 2027 : nouvelle interface (l'ancienne reste ouverte depuis « Toutes les options »)
 const Shell = lazy(() => import('./v2/Shell').then((m) => ({ default: m.Shell })));
 const Connexion = lazy(() => import('./v2/Connexion').then((m) => ({ default: m.Connexion })));
+const IphoneClientPublicCard = lazy(() => import('./components/iphone/IphoneClientPublicCard').then((m) => ({ default: m.IphoneClientPublicCard })));
 
 // Netpass 2027 : seulement la nouvelle interface (l'ancienne est retirée)
 function lireUi(): 'nouvelle' | 'classique' {
@@ -19,9 +20,10 @@ function lireUi(): 'nouvelle' | 'classique' {
   return 'nouvelle';
 }
 
-type RouteView = 'main' | 'admin';
+type RouteView = 'main' | 'admin' | 'iphone-card';
 
 function resolveRoute(pathname: string): RouteView {
+  if (pathname.startsWith('/iphone-card/')) return 'iphone-card';
   if (pathname.startsWith('/revendeur') || pathname.startsWith('/espace-api') || pathname.startsWith('/admin')) {
     return 'admin';
   }
@@ -139,7 +141,13 @@ export default function App() {
   return (
     <>
       <Suspense fallback={splash}>
-      {loading ? (
+      {route === 'iphone-card' ? (
+        <IphoneClientPublicCard
+          token={decodeURIComponent(window.location.pathname.replace(/^\/iphone-card\//, '').split('/')[0] || '')}
+          lang={lang}
+          onToggleLang={handleToggleLang}
+        />
+      ) : loading ? (
         splash
       ) : ui === 'nouvelle' && !portalInfo?.signed_in ? (
         <Connexion onConnecte={refreshSession} />

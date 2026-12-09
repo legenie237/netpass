@@ -11,18 +11,21 @@ import { Ventes } from './Ventes';
 import { Transactions } from './Transactions';
 import { Alert, Icon, Segments } from './ui';
 import { Cloche } from './Notifications';
+import { IphoneNpvAdminPanel } from '../components/iphone/IphoneNpvAdminPanel';
+import { IphoneNpvResellerPanel } from '../components/iphone/IphoneNpvResellerPanel';
 
-type Tab = 'accueil' | 'vendre' | 'ventes' | 'reseau' | 'argent' | 'compte';
-const LABELS: Record<Tab, string> = { accueil: 'Accueil', vendre: 'Vendre', ventes: 'Ventes', reseau: 'Réseau', argent: 'Argent', compte: 'Compte' };
-const ICONS: Record<Tab, 'home' | 'cart' | 'list' | 'users' | 'wallet' | 'gear'> = { accueil: 'home', vendre: 'cart', ventes: 'list', reseau: 'users', argent: 'wallet', compte: 'gear' };
-const TITRES: Record<Tab, string> = { accueil: 'Bonjour', vendre: 'Vendre un forfait', ventes: 'Mes ventes', reseau: 'Mon réseau', argent: 'Mon argent', compte: 'Mon compte' };
+type Tab = 'accueil' | 'vendre' | 'ventes' | 'reseau' | 'argent' | 'iphone' | 'compte';
+const LABELS: Record<Tab, string> = { accueil: 'Accueil', vendre: 'Vendre', ventes: 'Ventes', reseau: 'Réseau', argent: 'Argent', iphone: 'iPhone', compte: 'Compte' };
+const ICONS: Record<Tab, 'home' | 'cart' | 'list' | 'users' | 'wallet' | 'phone' | 'gear'> = { accueil: 'home', vendre: 'cart', ventes: 'list', reseau: 'users', argent: 'wallet', iphone: 'phone', compte: 'gear' };
+const TITRES: Record<Tab, string> = { accueil: 'Bonjour', vendre: 'Vendre un forfait', ventes: 'Mes ventes', reseau: 'Mon réseau', argent: 'Mon argent', iphone: 'Accès iPhone', compte: 'Mon compte' };
 
 function tabsPour(me: PortalMe): Tab[] {
-  if (me.role === 'admin' || me.role === 'vendor') return ['accueil', 'vendre', 'ventes', 'reseau', 'compte'];
-  if (me.promoted) return ['accueil', 'vendre', 'ventes', 'reseau', 'argent', 'compte'];
+  if (me.role === 'admin') return ['accueil', 'vendre', 'ventes', 'reseau', 'iphone', 'compte'];
+  if (me.role === 'vendor') return ['accueil', 'vendre', 'ventes', 'reseau', 'iphone', 'compte'];
+  if (me.promoted) return ['accueil', 'vendre', 'ventes', 'reseau', 'argent', 'iphone', 'compte'];
   // Ancien sous-distributeur : garde la page Argent tant qu'il lui reste des gains à retirer
-  if (me.retirable) return ['accueil', 'vendre', 'ventes', 'argent', 'compte'];
-  return ['accueil', 'vendre', 'ventes', 'compte'];
+  if (me.retirable) return ['accueil', 'vendre', 'ventes', 'argent', 'iphone', 'compte'];
+  return ['accueil', 'vendre', 'ventes', 'iphone', 'compte'];
 }
 
 export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienne?: () => void; onRefresh: () => void; onDeconnecte: () => void }) {
@@ -123,6 +126,12 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
           <Reseau me={me} ouvrirAjout={ajout} onAjoutOuvert={() => setAjout(false)} />
         ) : tab === 'argent' ? (
           <Argent />
+        ) : tab === 'iphone' ? (
+          me.role === 'admin' ? (
+            <IphoneNpvAdminPanel lang={document.documentElement.lang === 'en' ? 'en' : 'fr'} onUnauthorized={() => onDeconnecte()} />
+          ) : (
+            <IphoneNpvResellerPanel lang={document.documentElement.lang === 'en' ? 'en' : 'fr'} onUnauthorized={() => onDeconnecte()} />
+          )
         ) : (
           <Compte me={me} onRefresh={onRefresh} onDeconnecte={onDeconnecte} ouvrir={outilAOuvrir} go={go} />
         )}
