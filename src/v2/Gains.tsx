@@ -14,6 +14,8 @@ interface PrixLigne {
   custom: boolean;
   my_gain: number;
   sells_at: number;
+  client_price?: number | null;
+  his_own?: number | null;
 }
 
 // Prix de ce revendeur seulement : vide = prix général
@@ -75,7 +77,7 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-[13px] text-slate-600">
-        Prix que <b>{nom}</b> paie pour chaque forfait, rien que pour lui. Laissez vide pour garder le prix général de son rang. Ce prix reste en place même si vous changez le prix général ou votre commission.
+        Prix que <b>{nom}</b> paie pour chaque forfait, rien que pour lui. C’est exactement le prix qu’il voit et qu’il paie. Laissez vide pour garder le prix général de son rang. Ce prix reste en place même si vous changez le prix général ou votre commission.
       </p>
       {lignes.map((p) => {
         const v = saisie[p.id] ?? '';
@@ -103,8 +105,7 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
               ) : null}
             </div>
             <span className="text-[12px] text-slate-600">
-              Mon coût {fcfa(p.my_cost)} · <b className="text-[#0f766e]">je gagne {fcfa(gain)}</b>
-              {promoted ? ` · il revend à ${fcfa(Math.max(p.sells_at, prix))}` : ''}
+              Il paie <b>{fcfa(prix)}</b> · mon coût {fcfa(p.my_cost)} · <b className="text-[#0f766e]">je gagne {fcfa(gain)}</b>
             </span>
           </div>
         );
@@ -331,7 +332,7 @@ function DetailDistrib({ d }: { d: Distrib }) {
       <div className="rounded-2xl bg-[#0f766e] text-white p-4 flex flex-col gap-0.5">
         <span className="text-[13px] opacity-90">Ma part sur {d.name} (pour moi)</span>
         <b className="text-[26px] leading-tight">{fcfa(d.total.my_gain)}</b>
-        <span className="text-[12px] opacity-90">Ce que je gagne sur ses ventes et celles de ses revendeurs.</span>
+        <span className="text-[12px] opacity-90">Ce que je gagne sur ses achats et ceux de ses revendeurs.</span>
       </div>
       <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 flex flex-col gap-2">
         <div className="flex flex-col gap-0.5">
@@ -350,13 +351,13 @@ function DetailDistrib({ d }: { d: Distrib }) {
           <div className="flex flex-col gap-1 border-t border-amber-200 pt-2 text-[12.5px] text-amber-900">
             <b className="text-[13px]">D’où vient ce qu’il a gagné (depuis le début)</b>
             <span>
-              • Ses propres ventes : <b>{fcfa(d.balance.origine.ventes)}</b> ({d.balance.origine.ventes_n} ventes). C’est l’écart entre le prix payé par le client et le prix que vous lui avez fixé.
+              • Ses propres ventes : <b>{fcfa(d.balance.origine.ventes)}</b> ({d.balance.origine.ventes_n} ventes). Ce sont d’anciennes ventes, d’avant le 8 décembre : depuis, personne ne gagne sur ses propres achats.
             </span>
             <span>
               • Les ventes de ses revendeurs : <b>{fcfa(d.balance.origine.reseau)}</b> ({d.balance.origine.reseau_n} ventes)
               {d.balance.origine.ancien_reseau ? `, dont ${fcfa(d.balance.origine.ancien_reseau)} de revendeurs qui ne sont plus chez lui (ventes faites avant)` : ''}.
             </span>
-            <span className="text-amber-900/80">Un distributeur sans revendeur peut donc avoir de l’argent à recevoir : celui de ses propres ventes.</span>
+            <span className="text-amber-900/80">Ce qui reste dû lui reste dû. Les nouvelles ventes ne lui rapportent que sur ses revendeurs.</span>
           </div>
         ) : null}
         {d.balance && d.balance.pending ? (

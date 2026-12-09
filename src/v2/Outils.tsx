@@ -30,8 +30,10 @@ export interface Outil {
 /** Outils disponibles selon le rôle */
 export function outilsDe(me: PortalMe): Outil[] {
   const bot: Outil = { id: 'bot', titre: 'Bot WhatsApp', sous: 'Brancher mon WhatsApp, prix du bot, message de l’appli' };
+  const mesPrix: Outil = { id: 'mesprix', titre: 'Mes prix de vente', sous: 'Le prix que paient mes clients, et mon gain' };
   if (me.role === 'admin')
     return [
+      mesPrix,
       { id: 'geny', titre: 'Espace API et clé de retrait', sous: 'Compte Geny, clé de retrait, webhook, vérifier un code, commandes' },
       bot,
       { id: 'argent', titre: 'Argent et retraits', sous: 'Mon compte, retraits des distributeurs, dettes des vendeurs' },
@@ -40,21 +42,22 @@ export function outilsDe(me: PortalMe): Outil[] {
     ];
   if (me.role === 'vendor')
     return [
+      mesPrix,
       { id: 'cle', titre: 'Espace API et mes clés', sous: 'Clé de vente, clé de retrait, webhook : voir ou remplacer' },
       bot,
       { id: 'argent', titre: 'Argent et retraits', sous: 'Mon compte, retraits de mes distributeurs' },
       { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
-  const mesPrix: Outil = { id: 'mesprix', titre: 'Mes prix de vente', sous: 'Le prix que paient mes clients, et mon gain' };
+  const botRevendeur: Outil = { id: 'bot', titre: 'Bot WhatsApp', sous: 'Brancher mon WhatsApp, choisir les forfaits du bot' };
   if (me.promoted)
     return [
-      mesPrix,
-      bot,
+      botRevendeur,
       { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
-  return [mesPrix, bot];
+  // 08/12 : un revendeur ou distributeur paie le prix fixé au-dessus de lui ; pas de « prix de vente » à régler ici
+  return [botRevendeur];
 }
 
 function contenu(me: PortalMe, id: OutilId, onRefresh: () => void) {
