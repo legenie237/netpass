@@ -4867,7 +4867,7 @@ function loginFromName(name: string): string {
 // 06/12 soir : 10 revendeurs par distributeur ; seuls les distributeurs de l'ADMIN peuvent avoir des
 // sous-distributeurs (5 au plus), et un sous-distributeur ajoute au plus 10 revendeurs, sans sous-distributeur.
 const LIMITES_RESEAU = {
-  vendeur: { distributeurs: 20, revendeurs: 50 },
+  vendeur: { distributeurs: 20, revendeurs: 100 },
   distributeur: { distributeurs: 0, revendeurs: 10 },
   distributeurAdmin: { distributeurs: 5, revendeurs: 10 },
   sousDistributeur: { distributeurs: 0, revendeurs: 10 },
