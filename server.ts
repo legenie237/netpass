@@ -328,6 +328,13 @@ interface StoreData {
   maintenance?: { enabled: boolean; since: number };
   // Netpass 2027 : commission fixe du vendeur (« fournisseur ») par forfait, clé = login du vendeur ('' = admin)
   commissions?: Record<string, CommissionGrid>;
+  // 10/12 : limites du réseau choisies par l'admin (sinon valeurs par défaut de LIMITES_RESEAU)
+  networkLimits?: Partial<Record<CategorieLimite, Partial<LimiteReseau>>>;
+}
+type CategorieLimite = 'vendeur' | 'distributeur' | 'distributeurAdmin' | 'sousDistributeur';
+interface LimiteReseau {
+  distributeurs: number;
+  revendeurs: number;
 }
 interface CommissionGrid {
   default: number | null; // même montant pour tous les forfaits
@@ -596,6 +603,7 @@ function hydrateStoreFromDisk(): StoreData {
         announcements: raw.announcements && typeof raw.announcements === 'object' ? raw.announcements : {},
         pauseLifts: raw.pauseLifts && typeof raw.pauseLifts === 'object' ? raw.pauseLifts : {},
         commissions: hydrateCommissions(raw.commissions, raw.priceGrids),
+        ...(raw.networkLimits && typeof raw.networkLimits === 'object' ? { networkLimits: raw.networkLimits } : {}),
         ...(raw.maintenance && typeof raw.maintenance === 'object'
           ? { maintenance: { enabled: raw.maintenance.enabled !== false, since: Number(raw.maintenance.since) || 0 } }
           : {}),
@@ -4866,12 +4874,57 @@ function loginFromName(name: string): string {
 // Depuis le 06/12 : plus de sous-distributeurs ; 20 distributeurs par vendeur, 5 revendeurs par distributeur
 // 06/12 soir : 10 revendeurs par distributeur ; seuls les distributeurs de l'ADMIN peuvent avoir des
 // sous-distributeurs (5 au plus), et un sous-distributeur ajoute au plus 10 revendeurs, sans sous-distributeur.
-const LIMITES_RESEAU = {
+const LIMITES_RESEAU_DEFAUT: Record<CategorieLimite, LimiteReseau> = {
   vendeur: { distributeurs: 20, revendeurs: 100 },
   distributeur: { distributeurs: 0, revendeurs: 10 },
   distributeurAdmin: { distributeurs: 5, revendeurs: 10 },
   sousDistributeur: { distributeurs: 0, revendeurs: 10 },
 };
+// 10/12 : l'admin peut changer ces nombres (Compte > Limites du réseau). Seules les cases autorisées
+// sont modifiables : un distributeur de vendeur et un sous-distributeur n'ont jamais de sous-distributeurs.
+const LIMITES_MODIFIABLES: Record<CategorieLimite, (keyof LimiteReseau)[]> = {
+  vendeur: ['distributeurs', 'revendeurs'],
+  distributeur: ['revendeurs'],
+  distributeurAdmin: ['distributeurs', 'revendeurs'],
+  sousDistributeur: ['revendeurs'],
+};
+const LIMITE_MAX = 100000;
+function limitesReseau(): Record<CategorieLimite, LimiteReseau> {
+  const choisi = getStore().networkLimits || {};
+  const out = {} as Record<CategorieLimite, LimiteReseau>;
+  for (const cat of Object.keys(LIMITES_RESEAU_DEFAUT) as CategorieLimite[]) {
+    const v = { ...LIMITES_RESEAU_DEFAUT[cat] };
+    for (const champ of LIMITES_MODIFIABLES[cat]) {
+      const n = Number(choisi[cat]?.[champ]);
+      if (Number.isInteger(n) && n >= 0 && n <= LIMITE_MAX) v[champ] = n;
+    }
+    out[cat] = v;
+  }
+  return out;
+}
+app.get('/api/v1/portal/admin/limites', requireAuth, requireAdmin, (_req, res) => {
+  return res.json({ limites: limitesReseau(), defaut: LIMITES_RESEAU_DEFAUT, modifiables: LIMITES_MODIFIABLES });
+});
+app.put('/api/v1/portal/admin/limites', requireAuth, requireAdmin, (req, res) => {
+  const store = getStore();
+  const corps = req.body?.limites && typeof req.body.limites === 'object' ? req.body.limites : {};
+  const neuf: Partial<Record<CategorieLimite, Partial<LimiteReseau>>> = {};
+  for (const cat of Object.keys(LIMITES_RESEAU_DEFAUT) as CategorieLimite[]) {
+    for (const champ of LIMITES_MODIFIABLES[cat]) {
+      const brut = corps[cat]?.[champ];
+      if (brut === undefined || brut === null || brut === '') continue;
+      const n = Number(brut);
+      if (!Number.isInteger(n) || n < 0 || n > LIMITE_MAX) {
+        return res.status(400).json({ error: `Nombre invalide : mettez un nombre entier entre 0 et ${LIMITE_MAX}.`, code: 'limite_invalide' });
+      }
+      (neuf[cat] ||= {})[champ] = n;
+    }
+  }
+  store.networkLimits = neuf;
+  saveStore(store, true);
+  console.log('[limites] nouvelles limites du réseau', JSON.stringify(limitesReseau()));
+  return res.json({ limites: limitesReseau(), defaut: LIMITES_RESEAU_DEFAUT, modifiables: LIMITES_MODIFIABLES });
+});
 // Distributeur direct de l'admin (pas d'un vendeur) : lui seul peut nommer des sous-distributeurs
 function estDistributeurAdmin(r: ResellerRecord | null | undefined): boolean {
   return Boolean(r && r.promoted && !r.parent && !r.owner);
@@ -4880,10 +4933,11 @@ function limitesDe(req: express.Request) {
   const parent = managerParent(req);
   if (parent) {
     const p = getStore().resellers[parent];
-    if (p?.parent) return LIMITES_RESEAU.sousDistributeur;
-    return estDistributeurAdmin(p) ? LIMITES_RESEAU.distributeurAdmin : LIMITES_RESEAU.distributeur;
+    const lr = limitesReseau();
+    if (p?.parent) return lr.sousDistributeur;
+    return estDistributeurAdmin(p) ? lr.distributeurAdmin : lr.distributeur;
   }
-  if (managerOwner(req)) return LIMITES_RESEAU.vendeur;
+  if (managerOwner(req)) return limitesReseau().vendeur;
   return null;
 }
 function compteReseau(store: StoreData, req: express.Request, sauf?: string) {

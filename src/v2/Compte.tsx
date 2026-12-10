@@ -12,6 +12,7 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
   const [outil, setOutil] = useState<Outil | null>(() => outils.find((o) => o.id === ouvrir) || null);
   const [commission, setCommission] = useState(false);
   const [mdp, setMdp] = useState(false);
+  const [limites, setLimites] = useState(false);
   const [busy, setBusy] = useState(false);
   const role = me.role === 'admin' ? 'Administrateur' : me.role === 'vendor' ? 'Vendeur' : me.promoted ? 'Distributeur' : 'Revendeur';
   async function sortir() {
@@ -35,6 +36,7 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
         </span>
       </Card>
       {me.role === 'vendor' || me.role === 'admin' ? <Ligne icon="wallet" titre="Ma commission par forfait" sous="Ce que vous gagnez sur chaque vente de vos distributeurs" onClick={() => setCommission(true)} /> : null}
+      {me.role === 'admin' ? <Ligne icon="list" titre="Limites du réseau" sous="Nombre maximum de distributeurs et de revendeurs pour tout le monde" onClick={() => setLimites(true)} /> : null}
       {go ? <Ligne icon="search" titre="Vérifier ou recharger un code" sous="Voir ce qu’il reste sur un code et le recharger" onClick={() => go('vendre:recharger')} /> : null}
       {me.role === 'reseller' ? (
         <Ligne
@@ -54,6 +56,7 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
       </Button>
       <Commission me={me} open={commission} onClose={() => setCommission(false)} />
       <MotDePasse open={mdp} onClose={() => setMdp(false)} />
+      {me.role === 'admin' ? <LimitesReseau open={limites} onClose={() => setLimites(false)} /> : null}
       {me.role === 'reseller' ? <MesNumeros me={me} open={numeros} onClose={() => setNumeros(false)} onSaved={onRefresh} /> : null}
       <PageOutil me={me} outil={outil} onClose={() => setOutil(null)} onRefresh={onRefresh} />
     </div>
@@ -310,6 +313,90 @@ function MesNumeros({ me, open, onClose, onSaved }: { me: PortalMe; open: boolea
           </Button>
         </div>
       )}
+    </Sheet>
+  );
+}
+
+// 10/12 : l'admin choisit le nombre maximum de distributeurs et de revendeurs de chaque niveau
+type Cat = 'vendeur' | 'distributeur' | 'distributeurAdmin' | 'sousDistributeur';
+type Champ = 'distributeurs' | 'revendeurs';
+const GROUPES: { cat: Cat; titre: string; sous: string; champs: { id: Champ; label: string }[] }[] = [
+  { cat: 'vendeur', titre: 'Chaque vendeur', sous: 'Ce qu’un vendeur peut ajouter sous lui', champs: [{ id: 'distributeurs', label: 'Distributeurs au maximum' }, { id: 'revendeurs', label: 'Revendeurs simples au maximum' }] },
+  { cat: 'distributeur', titre: 'Distributeur d’un vendeur', sous: 'Il n’a pas de sous-distributeur', champs: [{ id: 'revendeurs', label: 'Revendeurs au maximum' }] },
+  { cat: 'distributeurAdmin', titre: 'Mes distributeurs (admin)', sous: 'Vos propres distributeurs', champs: [{ id: 'distributeurs', label: 'Sous-distributeurs au maximum' }, { id: 'revendeurs', label: 'Revendeurs au maximum' }] },
+  { cat: 'sousDistributeur', titre: 'Sous-distributeur', sous: 'Sous un de vos distributeurs', champs: [{ id: 'revendeurs', label: 'Revendeurs au maximum' }] },
+];
+function LimitesReseau({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const url = '/api/v1/portal/admin/limites';
+  const [val, setVal] = useState<Record<string, string>>({});
+  const [defaut, setDefaut] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState(false);
+  function remplir(r: any) {
+    const v: Record<string, string> = {};
+    for (const g of GROUPES) for (const c of g.champs) v[`${g.cat}.${c.id}`] = String(r.limites?.[g.cat]?.[c.id] ?? '');
+    setVal(v);
+    setDefaut(r.defaut || null);
+  }
+  useEffect(() => {
+    if (!open) return;
+    setOk(false);
+    setErr('');
+    api<any>(url).then(remplir).catch((e) => setErr(e.message));
+  }, [open]);
+  async function enregistrer() {
+    setBusy(true);
+    setErr('');
+    setOk(false);
+    try {
+      const limites: Record<string, Record<string, number>> = {};
+      for (const g of GROUPES)
+        for (const c of g.champs) {
+          const t = (val[`${g.cat}.${c.id}`] || '').trim();
+          if (t === '') continue;
+          (limites[g.cat] ||= {})[c.id] = Number(t);
+        }
+      remplir(await api(url, { method: 'PUT', body: { limites } }));
+      setOk(true);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet open={open} onClose={onClose} title="Limites du réseau">
+      <p className="m-0 text-[14px] text-slate-600">
+        Choisissez combien de distributeurs et de revendeurs chacun peut ajouter. Le changement compte tout de suite pour tout le monde. Les comptes déjà créés restent : si vous baissez un nombre, seuls les nouveaux ajouts sont bloqués.
+      </p>
+      {!defaut && !err ? <Spinner /> : null}
+      {defaut
+        ? GROUPES.map((g) => (
+            <Card key={g.cat} className="p-3.5 flex flex-col gap-3">
+              <span className="flex flex-col">
+                <b className="text-[15px]">{g.titre}</b>
+                <span className="text-[12px] text-slate-500">{g.sous}</span>
+              </span>
+              {g.champs.map((c) => (
+                <Field key={c.id} label={c.label} hint={`Par défaut : ${defaut?.[g.cat]?.[c.id] ?? '?'}`}>
+                  <input
+                    className={inputCls}
+                    inputMode="numeric"
+                    value={val[`${g.cat}.${c.id}`] ?? ''}
+                    onChange={(e) => setVal({ ...val, [`${g.cat}.${c.id}`]: e.target.value.replace(/[^0-9]/g, '') })}
+                    aria-label={`${g.titre} : ${c.label}`}
+                  />
+                </Field>
+              ))}
+            </Card>
+          ))
+        : null}
+      {err ? <Alert>{err}</Alert> : null}
+      {ok ? <Alert tone="green">C’est enregistré. Les nouvelles limites comptent déjà.</Alert> : null}
+      <Button onClick={enregistrer} loading={busy} disabled={!defaut}>
+        Enregistrer
+      </Button>
     </Sheet>
   );
 }
