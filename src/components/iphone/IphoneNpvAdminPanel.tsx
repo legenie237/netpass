@@ -963,7 +963,14 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
       if (!res.ok) throw new Error(json?.error || t('Action impossible.', 'Action failed.'));
       setDeleteClient(null);
       setResetClient(null);
-      notify('ok', t('Action exécutée sur le serveur.', 'Action executed on server.'));
+      const deleteNotice =
+        action === 'delete'
+          ? t(
+              `Client supprimé. ${Number(json?.refunded_gb || 0)} Go non consommés récupérés pour @${client.reseller_login}.`,
+              `Client deleted. ${Number(json?.refunded_gb || 0)} unused GB recovered for @${client.reseller_login}.`
+            )
+          : t('Action exécutée sur le serveur.', 'Action executed on server.');
+      notify('ok', deleteNotice);
       await fetchOverview(true);
     } catch (err: any) {
       notify('err', err?.message || t('Erreur réseau.', 'Network error.'));
@@ -1066,7 +1073,14 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.error || t('Action groupée impossible.', 'Batch failed.'));
-      notify('ok', t(`${json.processed} client(s) traité(s).`, `${json.processed} client(s) processed.`));
+      const batchNotice =
+        action === 'delete'
+          ? t(
+              `${json.processed} client(s) supprimé(s) · ${Number(json.refunded_gb || 0)} Go récupérés.`,
+              `${json.processed} client(s) deleted · ${Number(json.refunded_gb || 0)} GB recovered.`
+            )
+          : t(`${json.processed} client(s) traité(s).`, `${json.processed} client(s) processed.`);
+      notify('ok', batchNotice);
       setSelectedClientIds([]);
       setSelectMode(false);
       await fetchOverview(true);
@@ -3449,8 +3463,8 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
             <h3 className="text-sm font-bold text-[#0A0A0A]">{t('Supprimer définitivement ?', 'Delete permanently?')}</h3>
             <p className="text-xs text-neutral-600">
               {t(
-                `Le compte SSH ${deleteClient.username} (${deleteClient.display_name}) appartenant à @${deleteClient.reseller_login} sera supprimé du serveur.`,
-                `SSH account ${deleteClient.username} (${deleteClient.display_name}) under @${deleteClient.reseller_login} will be deleted.`
+                `Le compte SSH ${deleteClient.username} (${deleteClient.display_name}) appartenant à @${deleteClient.reseller_login} sera supprimé du serveur. Les Go non consommés seront rendus à son propriétaire.`,
+                `SSH account ${deleteClient.username} (${deleteClient.display_name}) under @${deleteClient.reseller_login} will be deleted. Unused GB will be returned to its owner.`
               )}
             </p>
             <div className="flex justify-end gap-2">

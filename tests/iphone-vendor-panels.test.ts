@@ -153,4 +153,109 @@ test('only admin-enabled API partners can configure their own HTTPS panel', asyn
   const disabledPanel = await request('/reseller/panel', 'vendor');
   assert.equal(disabledPanel.status, 403);
   assert.equal((await disabledPanel.json()).code, 'vendor_panel_disabled');
+  const disabledClientAction = await request('/reseller/clients/existing/toggle', 'vendor', { method: 'POST' });
+  assert.equal(disabledClientAction.status, 403);
+  assert.equal((await disabledClientAction.json()).code, 'vendor_panel_disabled');
+});
+
+test('admin deletion uses the client vendor panel and recovers its unused GB for its owner', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iphone-vendor-recovery-'));
+  const storePath = path.join(dataDir, 'iphone-npv-store.json');
+  fs.writeFileSync(
+    storePath,
+    JSON.stringify({
+      version: 2,
+      panel: {
+        panel_url: 'https://integrated.example.test',
+        panel_token: 'integrated-token',
+        refund_policy: 'none',
+      },
+      vendor_panels: {
+        'vendor-one': {
+          enabled: true,
+          panel: {
+            panel_url: 'https://vendor.example.test',
+            panel_token: 'vendor-token',
+            refund_policy: 'none',
+          },
+        },
+      },
+      resellers: {
+        'direct-reseller': {
+          login: 'direct-reseller',
+          enabled: true,
+          credited_gb: 20,
+          allocated_gb: 10,
+          created_at: 1,
+          updated_at: 1,
+        },
+      },
+      clients: {
+        client1: {
+          id: 'client1',
+          reseller_login: 'direct-reseller',
+          panel_owner_login: 'vendor-one',
+          remote_id: 'remote-client1',
+          username: 'customer-one',
+          display_name: 'Customer One',
+          quota_gb: 10,
+          last_used_bytes: 0,
+        },
+      },
+    })
+  );
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as express.Request & { session?: unknown }).session = {
+      login: 'root',
+      role: 'admin',
+      isSuperAdmin: true,
+    };
+    next();
+  });
+  app.use(
+    '/api/iphone',
+    createIphoneNpvModule({
+      dataDir,
+      requireAuth: (_req, _res, next) => next(),
+      listPortalResellers: () => accounts,
+    }).router
+  );
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const originalFetch = globalThis.fetch;
+  const requestedUrls: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (url === 'https://vendor.example.test/api/ssh/accounts') {
+      return new Response(JSON.stringify([{ id: 'remote-client1', username: 'customer-one', trafficUsedBytes: 4 * 1024 ** 3 }]), {
+        status: 200,
+      });
+    }
+    if (url === 'https://vendor.example.test/api/ssh/accounts/remote-client1') {
+      assert.equal(init?.method, 'DELETE');
+      return new Response('{}', { status: 200 });
+    }
+    throw new Error(`Unexpected panel request: ${url}`);
+  }) as typeof fetch;
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const address = server.address() as AddressInfo;
+  const response = await originalFetch(`http://127.0.0.1:${address.port}/api/iphone/reseller/clients/client1`, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, refunded_gb: 6 });
+  assert.equal(requestedUrls.every((url) => url.startsWith('https://vendor.example.test/')), true);
+  const updatedStore = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+  assert.equal(updatedStore.resellers['direct-reseller'].allocated_gb, 4);
+  assert.equal(updatedStore.ledger.at(-1).delta_gb, 6);
+  assert.match(updatedStore.ledger.at(-1).note, /Récupération admin/);
 });

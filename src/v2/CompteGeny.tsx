@@ -12,6 +12,19 @@ interface Donnees {
   webhook?: { url?: string; enabled?: boolean; disabled_by_admin?: boolean } | null;
   plans: { id: string; name: string; wholesale_price: number; public_price?: number; free?: boolean; customer_price?: { min?: number; max?: number; default?: number } }[];
   alerts?: { message?: string; created_at?: number }[];
+  network_limits: LimitesReseau;
+}
+
+interface RegleLimite {
+  distributeurs: number;
+  revendeurs: number;
+}
+
+interface LimitesReseau {
+  vendeur: RegleLimite;
+  distributeurVendeur: RegleLimite;
+  distributeurAdmin: RegleLimite;
+  sousDistributeur: RegleLimite;
 }
 
 export function CompteGeny() {
@@ -22,6 +35,7 @@ export function CompteGeny() {
   const [info, setInfo] = useState('');
   const [secret, setSecret] = useState('');
   const [copie, setCopie] = useState(false);
+  const [savingNetworkLimits, setSavingNetworkLimits] = useState(false);
   async function charger() {
     setErr('');
     try {
@@ -63,6 +77,24 @@ export function CompteGeny() {
       setBusy('');
     }
   }
+  async function enregistrerLimitesReseau() {
+    if (!d) return;
+    setSavingNetworkLimits(true);
+    setInfo('');
+    setErr('');
+    try {
+      const r = await api<{ network_limits: LimitesReseau }>('/api/v1/portal/admin/network-limits', {
+        method: 'PUT',
+        body: d.network_limits,
+      });
+      setD((prev) => (prev ? { ...prev, network_limits: r.network_limits } : prev));
+      setInfo('Limites du réseau enregistrées et appliquées dès maintenant.');
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setSavingNetworkLimits(false);
+    }
+  }
   if (!d)
     return err ? (
       <Alert>{err}</Alert>
@@ -99,6 +131,87 @@ export function CompteGeny() {
           <span className="text-[11px] text-slate-500">plafond {cap(d.limits?.wallet_daily_cap)}</span>
         </Card>
       </div>
+
+      <Card className="px-4 py-3 flex flex-col gap-3">
+        <div>
+          <h2 className="m-0 text-[16px] font-bold">Limites du réseau</h2>
+          <p className="m-0 mt-1 text-[12px] text-slate-500">
+            Réglez le maximum de comptes que chaque niveau peut créer. Les comptes existants sont conservés; les nouvelles créations et promotions appliquent ces plafonds tout de suite.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {([
+            ['vendeur', 'Chaque vendeur'],
+            ['distributeurVendeur', 'Distributeurs des vendeurs'],
+            ['distributeurAdmin', 'Vos distributeurs Geny'],
+            ['sousDistributeur', 'Sous-distributeurs'],
+          ] as const).map(([key, title]) => (
+            <div key={key} className="rounded-xl border border-slate-200 p-3 flex flex-col gap-2">
+              <b className="text-[13px]">{title}</b>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Distributeurs">
+                  <input
+                    className={inputCls}
+                    type="number"
+                    min="0"
+                    max="10000"
+                    step="1"
+                    value={d.network_limits[key].distributeurs}
+                    disabled={key === 'sousDistributeur'}
+                    onChange={(e) => {
+                      const value = Number(e.target.value);
+                      setD((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              network_limits: {
+                                ...prev.network_limits,
+                                [key]: { ...prev.network_limits[key], distributeurs: value },
+                              },
+                            }
+                          : prev
+                      );
+                    }}
+                  />
+                </Field>
+                <Field label="Revendeurs">
+                  <input
+                    className={inputCls}
+                    type="number"
+                    min="0"
+                    max="10000"
+                    step="1"
+                    value={d.network_limits[key].revendeurs}
+                    onChange={(e) => {
+                      const value = Number(e.target.value);
+                      setD((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              network_limits: {
+                                ...prev.network_limits,
+                                [key]: { ...prev.network_limits[key], revendeurs: value },
+                              },
+                            }
+                          : prev
+                      );
+                    }}
+                  />
+                </Field>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="m-0 text-[11px] text-slate-500">
+          0 interdit les nouvelles créations de ce type. Valeurs initiales conservées : vendeurs 20/50, distributeurs des vendeurs 0/10, vos distributeurs 5/10, sous-distributeurs 0/10.
+          {' '}La création de distributeurs par un sous-distributeur reste désactivée car le réseau est limité à trois niveaux.
+        </p>
+        <Button loading={savingNetworkLimits} onClick={enregistrerLimitesReseau}>
+          Enregistrer les limites
+        </Button>
+        {info ? <Alert tone="green">{info}</Alert> : null}
+        {err ? <Alert>{err}</Alert> : null}
+      </Card>
 
       <Card className="px-4 py-3 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">

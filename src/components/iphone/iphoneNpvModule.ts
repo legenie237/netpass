@@ -2437,16 +2437,54 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     if (!session?.login) return next();
     const st = loadStore();
     const login = sanitizeLogin(String(session.login));
+    let targetClients: IphoneClientRecord[] = [];
+    const batchRequest = req.path === '/clients/batch' && req.method === 'POST';
+    const clientPathMatch = req.path.match(/^\/clients\/([^/]+)(?:\/|$)/);
+    if (batchRequest) {
+      const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 50) : [];
+      targetClients = ids
+        .map((id: string) => st.clients[id])
+        .filter((client: IphoneClientRecord | undefined): client is IphoneClientRecord =>
+          Boolean(client && (session.isSuperAdmin || client.reseller_login === login))
+        );
+    } else if (clientPathMatch && clientPathMatch[1] !== 'batch') {
+      let id = clientPathMatch[1];
+      try {
+        id = decodeURIComponent(id);
+      } catch {
+        return _res.status(400).json({ error: 'Identifiant client invalide.' });
+      }
+      const client = st.clients[id];
+      if (client && (session.isSuperAdmin || client.reseller_login === login)) targetClients = [client];
+    }
+
+    if (targetClients.length) {
+      const ownerLogins = new Set(targetClients.map((client) => sanitizeLogin(client.panel_owner_login)));
+      if (batchRequest && ownerLogins.size > 1) {
+        return _res.status(409).json({
+          error: 'Sélectionnez des clients rattachés au même panel pour effectuer une action groupée.',
+          code: 'mixed_panels',
+        });
+      }
+      const ownerLogin = [...ownerLogins][0];
+      if (ownerLogin) {
+        const context = getVendorPanelContext(st, ownerLogin);
+        if (!context) {
+          return _res.status(403).json({
+            error: 'Le panel vendeur du client est désactivé par l’administrateur.',
+            code: 'vendor_panel_disabled',
+          });
+        }
+        return panelRequestContext.run(context, () => next());
+      }
+      return next();
+    }
+
+    const vendorOwner = getVendorPanelOwnerLogin(login, deps.listPortalResellers());
     const context = getVendorPanelContext(st, login);
-    const inaccessibleOwnedClient = Object.values(st.clients).some(
-      (client) =>
-        client.reseller_login === login &&
-        Boolean(client.panel_owner_login) &&
-        !st.vendor_panels[sanitizeLogin(client.panel_owner_login)]?.enabled
-    );
-    if (inaccessibleOwnedClient) {
+    if (vendorOwner && !context && (req.path === '/dashboard' || (req.path === '/clients' && req.method === 'POST'))) {
       return _res.status(403).json({
-        error: 'Le panel vendeur de vos clients est désactivé par l’administrateur.',
+        error: 'Votre connexion au panel vendeur doit être activée par l’administrateur.',
         code: 'vendor_panel_disabled',
       });
     }
@@ -2465,7 +2503,10 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   router.get('/reseller/panel', deps.requireAuth, requireIphoneAccess, (req, res) => {
     const st = loadStore();
     const context = getAuthorizedVendorPanel(st, req);
-    if (!context) return res.status(403).json({ error: 'Connexion à votre panel désactivée par l’administrateur.' });
+    if (!context) return res.status(403).json({
+      error: 'Connexion à votre panel désactivée par l’administrateur.',
+      code: 'vendor_panel_disabled',
+    });
     const cfg = getEffectivePanelConfig(st);
     return res.json({
       panel: {
@@ -2483,7 +2524,10 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   router.put('/reseller/panel', deps.requireAuth, requireIphoneAccess, (req, res) => {
     const st = loadStore();
     const context = getAuthorizedVendorPanel(st, req);
-    if (!context) return res.status(403).json({ error: 'Connexion à votre panel désactivée par l’administrateur.' });
+    if (!context) return res.status(403).json({
+      error: 'Connexion à votre panel désactivée par l’administrateur.',
+      code: 'vendor_panel_disabled',
+    });
     try {
       const { panel_url, panel_username, panel_password, panel_token, default_panel_method } = req.body || {};
       if (panel_url !== undefined) {
@@ -2526,7 +2570,10 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   router.post('/reseller/panel/test', deps.requireAuth, requireIphoneAccess, async (req, res) => {
     const st = loadStore();
     const context = getAuthorizedVendorPanel(st, req);
-    if (!context) return res.status(403).json({ error: 'Connexion à votre panel désactivée par l’administrateur.' });
+    if (!context) return res.status(403).json({
+      error: 'Connexion à votre panel désactivée par l’administrateur.',
+      code: 'vendor_panel_disabled',
+    });
     try {
       return await panelRequestContext.run(context, async () => {
         invalidateRemoteCache();
@@ -3366,11 +3413,11 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     const ownerLogin = client.reseller_login;
     const usedGb = roundGb(usedBytes / GB_BYTES);
     const remainingGb = Math.max(0, roundGb(client.quota_gb - usedGb));
-    const policy: RefundPolicy = st.panel.refund_policy || 'remaining';
+    const policy: RefundPolicy = getCurrentPanelConfig(st).refund_policy || 'remaining';
     let refundedGb = 0;
 
-    if (!session.isSuperAdmin && st.resellers[ownerLogin]) {
-      if (policy === 'remaining') {
+    if (st.resellers[ownerLogin]) {
+      if (session.isSuperAdmin || policy === 'remaining') {
         refundedGb = remainingGb;
       } else if (policy === 'unused_only' && usedBytes < 50 * MB_BYTES) {
         refundedGb = client.quota_gb;
@@ -3385,7 +3432,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
           type: 'client_delete_refund',
           delta_gb: refundedGb,
           balance_after_gb: availAfter,
-          note: `Recrédit Go non consommés après suppression de ${client.display_name} (${client.username})`,
+          note: `${session.isSuperAdmin ? 'Récupération admin' : 'Recrédit'} de ${refundedGb} Go non consommés après suppression de ${client.display_name} (${client.username})`,
           actor: session.login,
           client_id: client.id,
           client_username: client.username,
@@ -3431,7 +3478,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     let failed = 0;
     let totalRefundedGb = 0;
     const now = Math.floor(Date.now() / 1000);
-    const policy: RefundPolicy = st.panel.refund_policy || 'remaining';
+    const policy: RefundPolicy = getCurrentPanelConfig(st).refund_policy || 'remaining';
 
     for (const id of ids) {
       const client = resolveOwnedClient(st, id, session);
@@ -3488,8 +3535,8 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
           const usedGb = roundGb(usedBytes / GB_BYTES);
           const remainingGb = Math.max(0, roundGb(client.quota_gb - usedGb));
           let refundedGb = 0;
-          if (!session.isSuperAdmin && st.resellers[ownerLogin]) {
-            if (policy === 'remaining') refundedGb = remainingGb;
+          if (st.resellers[ownerLogin]) {
+            if (session.isSuperAdmin || policy === 'remaining') refundedGb = remainingGb;
             else if (policy === 'unused_only' && usedBytes < 50 * MB_BYTES) refundedGb = client.quota_gb;
             if (refundedGb > 0) {
               totalRefundedGb = roundGb(totalRefundedGb + refundedGb);
@@ -3501,7 +3548,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
                 type: 'client_delete_refund',
                 delta_gb: refundedGb,
                 balance_after_gb: availAfter,
-                note: `Suppression groupée · recrédit de ${client.display_name} (${client.username})`,
+                note: `Suppression groupée · ${session.isSuperAdmin ? 'récupération admin' : 'recrédit'} de ${refundedGb} Go pour ${client.display_name} (${client.username})`,
                 actor: session.login,
                 client_id: client.id,
                 client_username: client.username,

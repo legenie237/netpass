@@ -5,6 +5,13 @@ import path from 'path';
 import { Stockage } from './server/stockage.ts';
 import { appareilsDuCode } from './server/appareils.ts';
 import { createIphoneNpvModule } from './src/components/iphone/iphoneNpvModule.ts';
+import {
+  DEFAULT_NETWORK_LIMITS,
+  networkLimitError,
+  normalizeNetworkLimits,
+  validateNetworkLimits,
+  type NetworkLimits,
+} from './src/networkLimits.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -328,6 +335,7 @@ interface StoreData {
   maintenance?: { enabled: boolean; since: number };
   // Netpass 2027 : commission fixe du vendeur (« fournisseur ») par forfait, clé = login du vendeur ('' = admin)
   commissions?: Record<string, CommissionGrid>;
+  networkLimits?: NetworkLimits;
 }
 interface CommissionGrid {
   default: number | null; // même montant pour tous les forfaits
@@ -440,7 +448,16 @@ function hydrateCommissions(raw: any, grids: any): Record<string, CommissionGrid
 }
 
 function buildEmptyStore(): StoreData {
-  return { resellers: {}, vendors: {}, orders: {}, sessions: {}, processedWebhookEvents: {}, financialAlerts: [], withdrawals: {} };
+  return {
+    resellers: {},
+    vendors: {},
+    orders: {},
+    sessions: {},
+    processedWebhookEvents: {},
+    financialAlerts: [],
+    withdrawals: {},
+    networkLimits: normalizeNetworkLimits(DEFAULT_NETWORK_LIMITS),
+  };
 }
 
 // Base SQLite : .data/netpass.db. Au premier démarrage, l'ancien geny-store.json y est importé (et gardé).
@@ -596,6 +613,7 @@ function hydrateStoreFromDisk(): StoreData {
         announcements: raw.announcements && typeof raw.announcements === 'object' ? raw.announcements : {},
         pauseLifts: raw.pauseLifts && typeof raw.pauseLifts === 'object' ? raw.pauseLifts : {},
         commissions: hydrateCommissions(raw.commissions, raw.priceGrids),
+        networkLimits: normalizeNetworkLimits(raw.networkLimits),
         ...(raw.maintenance && typeof raw.maintenance === 'object'
           ? { maintenance: { enabled: raw.maintenance.enabled !== false, since: Number(raw.maintenance.since) || 0 } }
           : {}),
@@ -4101,10 +4119,24 @@ app.get('/api/v1/portal/api', requireAuth, blockVendorOnMainKey, async (req, res
       alerts: (store.financialAlerts || []).slice(0, 20),
       local_orders_count: Object.values(store.orders).filter((o) => !o.tenant).length,
       resellers_count: Object.values(store.resellers).filter((r) => !r.owner).length,
+      network_limits: limitesReseau(store),
     });
   } catch (err: any) {
     return res.status(err.status || 502).json({ error: err.message, code: err.code });
   }
+});
+
+app.put('/api/v1/portal/admin/network-limits', requireAuth, requireAdmin, (req, res) => {
+  const limits = validateNetworkLimits(req.body);
+  if (!limits) {
+    return res.status(400).json({
+      error: 'Indiquez des limites entières comprises entre 0 et 10 000. Un sous-distributeur ne peut pas créer de distributeurs dans la hiérarchie actuelle.',
+    });
+  }
+  const store = getStore();
+  store.networkLimits = limits;
+  saveStore(store, true);
+  return res.json({ ok: true, network_limits: limits });
 });
 
 // Gestion des revendeurs : l'admin gère ceux du compte principal, un vendeur gère les siens.
@@ -4860,30 +4892,22 @@ function loginFromName(name: string): string {
     .slice(0, 36);
   return /^[a-z0-9][a-z0-9._-]{2,39}$/.test(s) ? s : s.length && s.length < 3 ? (s + '000').slice(0, 3) : '';
 }
-// Limites du réseau (05/12) : un vendeur a au plus 15 distributeurs et 50 revendeurs simples ;
-// un distributeur (ou sous-distributeur) au plus 5 sous-distributeurs et 25 revendeurs. L'admin n'a pas de limite.
-// Les comptes déjà là au-delà de la limite sont gardés : seuls les nouveaux ajouts sont refusés.
-// Depuis le 06/12 : plus de sous-distributeurs ; 20 distributeurs par vendeur, 5 revendeurs par distributeur
-// 06/12 soir : 10 revendeurs par distributeur ; seuls les distributeurs de l'ADMIN peuvent avoir des
-// sous-distributeurs (5 au plus), et un sous-distributeur ajoute au plus 10 revendeurs, sans sous-distributeur.
-const LIMITES_RESEAU = {
-  vendeur: { distributeurs: 20, revendeurs: 50 },
-  distributeur: { distributeurs: 0, revendeurs: 10 },
-  distributeurAdmin: { distributeurs: 5, revendeurs: 10 },
-  sousDistributeur: { distributeurs: 0, revendeurs: 10 },
-};
+function limitesReseau(store: StoreData): NetworkLimits {
+  return normalizeNetworkLimits(store.networkLimits);
+}
 // Distributeur direct de l'admin (pas d'un vendeur) : lui seul peut nommer des sous-distributeurs
 function estDistributeurAdmin(r: ResellerRecord | null | undefined): boolean {
   return Boolean(r && r.promoted && !r.parent && !r.owner);
 }
-function limitesDe(req: express.Request) {
+function limitesDe(store: StoreData, req: express.Request) {
   const parent = managerParent(req);
+  const limits = limitesReseau(store);
   if (parent) {
-    const p = getStore().resellers[parent];
-    if (p?.parent) return LIMITES_RESEAU.sousDistributeur;
-    return estDistributeurAdmin(p) ? LIMITES_RESEAU.distributeurAdmin : LIMITES_RESEAU.distributeur;
+    const p = store.resellers[parent];
+    if (p?.parent) return limits.sousDistributeur;
+    return estDistributeurAdmin(p) ? limits.distributeurAdmin : limits.distributeurVendeur;
   }
-  if (managerOwner(req)) return LIMITES_RESEAU.vendeur;
+  if (managerOwner(req)) return limits.vendeur;
   return null;
 }
 function compteReseau(store: StoreData, req: express.Request, sauf?: string) {
@@ -4894,21 +4918,14 @@ function compteReseau(store: StoreData, req: express.Request, sauf?: string) {
   return { distributeurs, revendeurs: liste.length - distributeurs };
 }
 function limiteAtteinte(store: StoreData, req: express.Request, promoted: boolean, sauf?: string): string | null {
-  const lim = limitesDe(req);
+  const lim = limitesDe(store, req);
   if (!lim) return null;
   const n = compteReseau(store, req, sauf);
   const sous = Boolean(managerParent(req));
-  if (promoted && sous && lim.distributeurs <= 0) return 'Vous ne pouvez pas ajouter de sous-distributeur : ajoutez un revendeur simple.';
-  if (promoted && n.distributeurs >= lim.distributeurs) {
-    return `Limite atteinte : ${lim.distributeurs} ${sous ? 'sous-distributeurs' : 'distributeurs'} au plus. Supprimez-en un ou passez-le en revendeur simple avant d’en ajouter un autre.`;
-  }
-  if (!promoted && n.revendeurs >= lim.revendeurs) {
-    return `Limite atteinte : ${lim.revendeurs} revendeurs simples au plus. Supprimez-en un avant d’en ajouter un autre.`;
-  }
-  return null;
+  return networkLimitError(lim, n, promoted, !sous, sous ? 'sous-distributeurs' : 'distributeurs');
 }
 function limitesOut(store: StoreData, req: express.Request) {
-  const lim = limitesDe(req);
+  const lim = limitesDe(store, req);
   if (!lim) return null;
   const n = compteReseau(store, req);
   const parent = managerParent(req);
