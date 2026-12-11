@@ -1,4 +1,5 @@
 import express from 'express';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -110,6 +111,7 @@ export interface IphoneLedgerEntry {
 export interface IphoneClientRecord {
   id: string;
   reseller_login: string;
+  panel_owner_login?: string | null;
   template_id: string;
   template_name: string;
   display_name: string;
@@ -147,9 +149,15 @@ export interface IphonePanelConfig {
   updated_at: number;
 }
 
+export interface IphoneVendorPanelRecord {
+  enabled: boolean;
+  panel: IphonePanelConfig;
+}
+
 interface IphoneNpvStore {
   version: number;
   panel: IphonePanelConfig;
+  vendor_panels: Record<string, IphoneVendorPanelRecord>;
   templates: Record<string, IphoneNpvTemplate>;
   packages: Record<string, IphonePackagePreset>;
   resellers: Record<string, IphoneResellerAccount>;
@@ -408,6 +416,28 @@ export function getDirectTeamMembers(
   return [];
 }
 
+export function getVendorPanelOwnerLogin(login: string, accounts: PortalResellerSummary[]): string | null {
+  const key = sanitizeLogin(login);
+  const account = accounts.find((item) => sanitizeLogin(item.login) === key);
+  if (!account || !key) return null;
+  if (account.account_kind === 'api_partner') return key;
+  const owner = sanitizeLogin(account.owner);
+  if (!owner) return null;
+  return accounts.some((item) => sanitizeLogin(item.login) === owner && item.account_kind === 'api_partner') ? owner : null;
+}
+
+export function isApiPartnerLogin(login: string, accounts: PortalResellerSummary[]): boolean {
+  const key = sanitizeLogin(login);
+  return Boolean(key && accounts.some((item) => sanitizeLogin(item.login) === key && item.account_kind === 'api_partner'));
+}
+
+export function getPanelIsolationKey(config: Pick<IphonePanelConfig, 'panel_url' | 'panel_username' | 'panel_password' | 'panel_token'>): string {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify([config.panel_url, config.panel_username, config.panel_password, config.panel_token]))
+    .digest('hex');
+}
+
 function sanitizeUsername(raw: string): string {
   return raw
     .trim()
@@ -590,6 +620,7 @@ function createInitialStore(): IphoneNpvStore {
       refund_policy: 'remaining',
       updated_at: now,
     },
+    vendor_panels: {},
     templates: {
       [defaultTemplateId]: {
         id: defaultTemplateId,
@@ -702,9 +733,10 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   }
   const MAX_NPVT_BYTES = 512 * 1024;
   let cachedStore: IphoneNpvStore | null = null;
-  let cachedJwtToken: { token: string; fetchedAt: number; panelUrl: string; apiBase: string } | null = null;
-  let remoteAccountsCache: { items: RemoteSshAccount[]; latencyMs: number; fetchedAt: number } | null = null;
-  let remoteCapabilitiesCache: RemotePanelCapabilities | null = null;
+  const cachedJwtTokens = new Map<string, { token: string; fetchedAt: number; panelUrl: string; apiBase: string }>();
+  const remoteAccountsCache = new Map<string, { items: RemoteSshAccount[]; latencyMs: number; fetchedAt: number }>();
+  const remoteCapabilitiesCache = new Map<string, RemotePanelCapabilities>();
+  const panelRequestContext = new AsyncLocalStorage<{ ownerLogin: string; panel: IphonePanelConfig }>();
 
   function resolveSafeNpvtPath(storedFile: string): string | null {
     const clean = path.basename(String(storedFile || '').trim());
@@ -762,9 +794,23 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         const init = createInitialStore();
         const now = Math.floor(Date.now() / 1000);
         const hasPackages = parsed.packages && typeof parsed.packages === 'object';
+        const vendorPanels: Record<string, IphoneVendorPanelRecord> = {};
         const clients: Record<string, IphoneClientRecord> =
           parsed.clients && typeof parsed.clients === 'object' ? parsed.clients : {};
         let needsMigrationSave = !hasPackages;
+
+        if (parsed.vendor_panels && typeof parsed.vendor_panels === 'object' && !Array.isArray(parsed.vendor_panels)) {
+          for (const [rawLogin, rawRecord] of Object.entries(parsed.vendor_panels)) {
+            const login = sanitizeLogin(rawLogin);
+            if (!login || !rawRecord || typeof rawRecord !== 'object' || Array.isArray(rawRecord)) continue;
+            const record = rawRecord as Partial<IphoneVendorPanelRecord>;
+            const rawPanel = record.panel && typeof record.panel === 'object' ? record.panel : {};
+            vendorPanels[login] = {
+              enabled: record.enabled === true,
+              panel: { ...init.panel, ...rawPanel },
+            };
+          }
+        }
 
         for (const c of Object.values(clients)) {
           if (c && !c.public_token) {
@@ -776,6 +822,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         cachedStore = {
           version: 2,
           panel: { ...init.panel, ...(parsed.panel || {}) },
+          vendor_panels: vendorPanels,
           templates: parsed.templates && typeof parsed.templates === 'object' ? parsed.templates : init.templates,
           packages: hasPackages ? parsed.packages : createDefaultPackages(now),
           resellers: parsed.resellers && typeof parsed.resellers === 'object' ? parsed.resellers : {},
@@ -813,12 +860,37 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     return c.public_token;
   }
 
+  function getCurrentPanelConfig(st: IphoneNpvStore): IphonePanelConfig {
+    return panelRequestContext.getStore()?.panel || st.panel;
+  }
+
+  function getVendorPanelContext(st: IphoneNpvStore, login: string) {
+    const ownerLogin = getVendorPanelOwnerLogin(login, deps.listPortalResellers());
+    if (!ownerLogin) return null;
+    const record = st.vendor_panels[ownerLogin];
+    if (!record?.enabled) return null;
+    return { ownerLogin, panel: record.panel };
+  }
+
+  function isPanelConfigConfigured(panel: IphonePanelConfig): boolean {
+    const url = String(panel.panel_url || '').trim();
+    const username = String(panel.panel_username || '').trim();
+    const password = String(panel.panel_password || '').trim();
+    const token = String(panel.panel_token || '').trim();
+    return Boolean(url && (token || (username && password)));
+  }
+
   function getEffectivePanelConfig(st: IphoneNpvStore) {
-    const url = (process.env.IPHONE_PANEL_URL || st.panel.panel_url || '').trim().replace(/\/+$/, '');
-    const username = (process.env.IPHONE_PANEL_USERNAME || st.panel.panel_username || '').trim();
-    const password = (process.env.IPHONE_PANEL_PASSWORD || st.panel.panel_password || '').trim();
-    const token = (process.env.IPHONE_PANEL_TOKEN || st.panel.panel_token || '').trim();
-    const defaultMethod = st.panel.default_panel_method || 'SSH WS';
+    const activeContext = panelRequestContext.getStore();
+    const panel = getCurrentPanelConfig(st);
+    const useEnvironment = !activeContext;
+    const url = (useEnvironment ? process.env.IPHONE_PANEL_URL || panel.panel_url : panel.panel_url)
+      .trim()
+      .replace(/\/+$/, '');
+    const username = (useEnvironment ? process.env.IPHONE_PANEL_USERNAME || panel.panel_username : panel.panel_username).trim();
+    const password = (useEnvironment ? process.env.IPHONE_PANEL_PASSWORD || panel.panel_password : panel.panel_password).trim();
+    const token = (useEnvironment ? process.env.IPHONE_PANEL_TOKEN || panel.panel_token : panel.panel_token).trim();
+    const defaultMethod = panel.default_panel_method || 'SSH WS';
     return {
       url,
       username,
@@ -827,10 +899,10 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       defaultMethod,
       configured: Boolean(url && (token || (username && password))),
       fromEnv: {
-        url: Boolean(process.env.IPHONE_PANEL_URL),
-        username: Boolean(process.env.IPHONE_PANEL_USERNAME),
-        password: Boolean(process.env.IPHONE_PANEL_PASSWORD),
-        token: Boolean(process.env.IPHONE_PANEL_TOKEN),
+        url: useEnvironment && Boolean(process.env.IPHONE_PANEL_URL),
+        username: useEnvironment && Boolean(process.env.IPHONE_PANEL_USERNAME),
+        password: useEnvironment && Boolean(process.env.IPHONE_PANEL_PASSWORD),
+        token: useEnvironment && Boolean(process.env.IPHONE_PANEL_TOKEN),
       },
     };
   }
@@ -845,8 +917,20 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     }
   }
 
+  function getPanelCacheKey(st: IphoneNpvStore): string {
+    const cfg = getEffectivePanelConfig(st);
+    return getPanelIsolationKey({
+      panel_url: cfg.url,
+      panel_username: cfg.username,
+      panel_password: cfg.password,
+      panel_token: cfg.token,
+    });
+  }
+
   async function obtainPanelBearer(st: IphoneNpvStore, forceRefresh = false): Promise<{ url: string; bearer: string }> {
     const cfg = getEffectivePanelConfig(st);
+    const cacheKey = getPanelCacheKey(st);
+    const cachedJwt = cachedJwtTokens.get(cacheKey);
     if (!cfg.url) {
       throw new Error('URL du serveur panel externe non configurée dans l’admin iPhone.');
     }
@@ -858,11 +942,11 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     }
     if (
       !forceRefresh &&
-      cachedJwtToken &&
-      cachedJwtToken.panelUrl === cfg.url &&
-      Date.now() - cachedJwtToken.fetchedAt < 25 * 60_000
+      cachedJwt &&
+      cachedJwt.panelUrl === cfg.url &&
+      Date.now() - cachedJwt.fetchedAt < 25 * 60_000
     ) {
-      return { url: cachedJwtToken.apiBase, bearer: cachedJwtToken.token };
+      return { url: cachedJwt.apiBase, bearer: cachedJwt.token };
     }
     if (!cfg.username || !cfg.password) {
       if (cfg.token) return { url: origin, bearer: cfg.token };
@@ -891,7 +975,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         if (!jwt) {
           throw new Error('Le panel externe n’a renvoyé aucun jeton JWT (vérifiez si la 2FA est désactivée sur ce compte).');
         }
-        cachedJwtToken = { token: jwt, fetchedAt: Date.now(), panelUrl: cfg.url, apiBase };
+        cachedJwtTokens.set(cacheKey, { token: jwt, fetchedAt: Date.now(), panelUrl: cfg.url, apiBase });
         return { url: apiBase, bearer: jwt };
       } catch (err: any) {
         if (err?.name === 'AbortError') {
@@ -930,7 +1014,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         signal: ctrl.signal,
       });
       if (res.status === 401 && retryOn401) {
-        cachedJwtToken = null;
+        cachedJwtTokens.delete(getPanelCacheKey(st));
         return panelRequest<T>(st, method, apiPath, body, false);
       }
       const text = await res.text();
@@ -960,30 +1044,34 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   async function fetchRemoteAccounts(st: IphoneNpvStore, force = false): Promise<RemoteSshAccount[]> {
     const cfg = getEffectivePanelConfig(st);
     if (!cfg.configured) return [];
-    if (!force && remoteAccountsCache && Date.now() - remoteAccountsCache.fetchedAt < 10_000) {
-      return remoteAccountsCache.items;
+    const cacheKey = getPanelCacheKey(st);
+    const cached = remoteAccountsCache.get(cacheKey);
+    if (!force && cached && Date.now() - cached.fetchedAt < 10_000) {
+      return cached.items;
     }
     const started = Date.now();
     const raw = await panelRequest<any>(st, 'GET', '/api/ssh/accounts');
     const latencyMs = Math.max(1, Date.now() - started);
     const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.accounts) ? raw.accounts : Array.isArray(raw?.data) ? raw.data : [];
     const items = arr.map(normalizeRemoteAccount);
-    remoteAccountsCache = { items, latencyMs, fetchedAt: Date.now() };
+    remoteAccountsCache.set(cacheKey, { items, latencyMs, fetchedAt: Date.now() });
     return items;
   }
 
   async function fetchPanelCapabilities(st: IphoneNpvStore, force = false): Promise<RemotePanelCapabilities | null> {
     const cfg = getEffectivePanelConfig(st);
     if (!cfg.configured) return null;
-    if (!force && remoteCapabilitiesCache && Date.now() - remoteCapabilitiesCache.fetched_at < 120_000) {
-      return remoteCapabilitiesCache;
+    const cacheKey = getPanelCacheKey(st);
+    const cached = remoteCapabilitiesCache.get(cacheKey);
+    if (!force && cached && Date.now() - cached.fetched_at < 120_000) {
+      return cached;
     }
     try {
       const started = Date.now();
       const me = await panelRequest<any>(st, 'GET', '/api/auth/me');
       const latencyMs = Math.max(1, Date.now() - started);
       const userObj = me?.user || me || {};
-      remoteCapabilitiesCache = {
+      const capabilities: RemotePanelCapabilities = {
         username: String(userObj?.username || cfg.username || 'admin'),
         role: String(userObj?.role || 'Admin'),
         allowed_protocols: Array.isArray(userObj?.allowedSshProtocols) ? userObj.allowedSshProtocols.map(String) : [],
@@ -992,18 +1080,29 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         latency_ms: latencyMs,
         fetched_at: Date.now(),
       };
-      return remoteCapabilitiesCache;
+      remoteCapabilitiesCache.set(cacheKey, capabilities);
+      return capabilities;
     } catch {
-      return remoteCapabilitiesCache;
+      return remoteCapabilitiesCache.get(cacheKey) || null;
     }
   }
 
   function invalidateRemoteCache() {
-    remoteAccountsCache = null;
+    const cacheKey = getPanelCacheKey(loadStore());
+    remoteAccountsCache.delete(cacheKey);
+    remoteCapabilitiesCache.delete(cacheKey);
+    cachedJwtTokens.delete(cacheKey);
+  }
+
+  function invalidateAllPanelCaches() {
+    remoteAccountsCache.clear();
+    remoteCapabilitiesCache.clear();
+    cachedJwtTokens.clear();
   }
 
   function syncClientsWithRemote(st: IphoneNpvStore, remoteList: RemoteSshAccount[]) {
     if (!remoteList.length) return;
+    const activeOwner = panelRequestContext.getStore()?.ownerLogin || null;
     const byId = new Map<string, RemoteSshAccount>();
     const byUser = new Map<string, RemoteSshAccount>();
     for (const r of remoteList) {
@@ -1013,6 +1112,8 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     const now = Math.floor(Date.now() / 1000);
     let dirty = false;
     for (const client of Object.values(st.clients)) {
+      const clientPanelOwner = sanitizeLogin(client.panel_owner_login);
+      if (activeOwner ? clientPanelOwner !== activeOwner : Boolean(clientPanelOwner)) continue;
       const match = (client.remote_id && byId.get(client.remote_id)) || byUser.get(client.username.toLowerCase());
       if (!match) continue;
       if (match.id && client.remote_id !== match.id) {
@@ -1235,12 +1336,13 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     const key = sanitizeLogin(login);
     const rec = st.resellers[key];
     if ((role === 'vendor') && rec?.enabled) {
+      const vendorPanel = getVendorPanelContext(st, key);
       return {
         enabled: true,
         is_admin: false,
         can_manage_team: true,
         available_gb: Math.max(0, roundGb((rec.credited_gb || 0) - (rec.allocated_gb || 0))),
-        panel_configured: getEffectivePanelConfig(st).configured,
+        panel_configured: vendorPanel ? isPanelConfigConfigured(vendorPanel.panel) : getEffectivePanelConfig(st).configured,
       };
     }
     if (!rec || !rec.enabled) {
@@ -1343,8 +1445,12 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     }
 
     let remoteMatch: RemoteSshAccount | null = null;
-    const cfg = getEffectivePanelConfig(st);
-    if (cfg.configured) {
+    const clientPanelOwner = sanitizeLogin(client.panel_owner_login);
+    const panelContext = clientPanelOwner ? getVendorPanelContext(st, clientPanelOwner) : null;
+    const loadRemoteMatch = async () => {
+      if (clientPanelOwner && !panelContext) return;
+      const cfg = getEffectivePanelConfig(st);
+      if (!cfg.configured) return;
       try {
         const list = await fetchRemoteAccounts(st, false);
         syncClientsWithRemote(st, list);
@@ -1354,7 +1460,9 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       } catch {
         // fallback cleanly to locally synced fields
       }
-    }
+    };
+    if (panelContext) await panelRequestContext.run(panelContext, loadRemoteMatch);
+    else await loadRemoteMatch();
 
     const s = serializeClient(st, client, remoteMatch);
     const tpl = st.templates[client.template_id];
@@ -1414,10 +1522,9 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       }
     }
 
+    const portalResellers = deps.listPortalResellers();
     const remoteById = new Map(remoteAccounts.map((r) => [r.id, r]));
     const remoteByUser = new Map(remoteAccounts.map((r) => [r.username.toLowerCase(), r]));
-
-    const portalResellers = deps.listPortalResellers();
     const seen = new Set<string>();
     const resellersList: any[] = [];
     const kindRank: Record<PortalAccountKind, number> = { api_partner: 0, distributor: 1, reseller: 2 };
@@ -1435,6 +1542,8 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         parent_tenant_id: pr.parent_tenant_id || 'primary',
         parent_name: pr.parent_name || 'Principal',
         parent_login: pr.parent_login || '',
+        vendor_panel_enabled: Boolean(st.vendor_panels[key]?.enabled),
+        vendor_panel_configured: Boolean(st.vendor_panels[key]?.panel && isPanelConfigConfigured(st.vendor_panels[key].panel)),
       });
     }
     for (const key of Object.keys(st.resellers)) {
@@ -1461,7 +1570,11 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
 
     const clients = Object.values(st.clients)
       .sort((a, b) => b.created_at - a.created_at)
-      .map((c) => serializeClient(st, c, remoteById.get(c.remote_id) || remoteByUser.get(c.username.toLowerCase()) || null));
+      .map((c) => {
+        const usesVendorPanel = Boolean(sanitizeLogin(c.panel_owner_login));
+        const remote = usesVendorPanel ? null : remoteById.get(c.remote_id) || remoteByUser.get(c.username.toLowerCase()) || null;
+        return serializeClient(st, c, remote);
+      });
 
     const trackedRemoteKeys = new Set<string>();
     for (const c of Object.values(st.clients)) {
@@ -1518,7 +1631,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         refund_policy: st.panel.refund_policy || 'remaining',
         connected: Boolean(cfg.configured && !panelError),
         error: panelError,
-        latency_ms: remoteAccountsCache?.latencyMs || capabilities?.latency_ms || null,
+        latency_ms: remoteAccountsCache.get(getPanelCacheKey(st))?.latencyMs || capabilities?.latency_ms || null,
         capabilities: capabilities
           ? {
               username: capabilities.username,
@@ -1567,9 +1680,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         st.panel.refund_policy = refund_policy;
       }
       st.panel.updated_at = Math.floor(Date.now() / 1000);
-      cachedJwtToken = null;
-      remoteCapabilitiesCache = null;
-      invalidateRemoteCache();
+      invalidateAllPanelCaches();
       saveStore(st);
       const cfg = getEffectivePanelConfig(st);
       return res.json({
@@ -1592,8 +1703,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   router.post('/admin/panel/test', deps.requireAuth, requireSuperAdmin, async (_req, res) => {
     const st = loadStore();
     try {
-      cachedJwtToken = null;
-      remoteCapabilitiesCache = null;
+      invalidateAllPanelCaches();
       const started = Date.now();
       const me = await panelRequest<any>(st, 'GET', '/api/auth/me');
       const remoteAccounts = await fetchRemoteAccounts(st, true);
@@ -1979,6 +2089,39 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     return res.json({ ok: true, reseller: getResellerStats(st, login) });
   });
 
+  router.put('/admin/resellers/:login/vendor-panel', deps.requireAuth, requireSuperAdmin, (req, res) => {
+    const st = loadStore();
+    const login = sanitizeLogin(req.params.login);
+    const account = deps.listPortalResellers().find((item) => sanitizeLogin(item.login) === login);
+    if (!login || !account || !isApiPartnerLogin(login, deps.listPortalResellers()) || getVendorPanelOwnerLogin(login, deps.listPortalResellers()) !== login) {
+      return res.status(400).json({ error: 'Seul un partenaire API peut recevoir son propre panel.' });
+    }
+    const enabled = req.body?.enabled;
+    if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'État d’activation invalide.' });
+    const record = st.vendor_panels[login] || {
+      enabled: false,
+      panel: {
+        panel_url: '',
+        panel_username: '',
+        panel_password: '',
+        panel_token: '',
+        default_panel_method: st.panel.default_panel_method || 'SSH WS',
+        refund_policy: 'remaining' as const,
+        updated_at: Math.floor(Date.now() / 1000),
+      },
+    };
+    record.enabled = enabled;
+    st.vendor_panels[login] = record;
+    saveStore(st);
+    if (!enabled) {
+    panelRequestContext.run({ ownerLogin: login, panel: record.panel }, invalidateRemoteCache);
+    }
+    return res.json({
+      ok: true,
+      vendor_panel: { enabled: record.enabled, configured: isPanelConfigConfigured(record.panel) },
+    });
+  });
+
   router.put('/admin/resellers/:login/note', deps.requireAuth, requireSuperAdmin, (req, res) => {
     const st = loadStore();
     const login = sanitizeLogin(req.params.login);
@@ -2069,6 +2212,14 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     const now = Math.floor(Date.now() / 1000);
     const prevLogin = client.reseller_login;
     const isTargetSuperAdmin = targetLogin === sanitizeLogin(session.login);
+    const portalAccounts = deps.listPortalResellers();
+    const previousPanelOwner = sanitizeLogin(client.panel_owner_login) || null;
+    const targetPanelOwner = getVendorPanelOwnerLogin(targetLogin, portalAccounts);
+    if (client.remote_id && previousPanelOwner !== targetPanelOwner) {
+      return res.status(409).json({
+        error: 'Le client ne peut pas être transféré entre des panels différents sans migration de son compte distant.',
+      });
+    }
 
     if (adjustBalances && !isTargetSuperAdmin) {
       const targetStats = getResellerStats(st, targetLogin);
@@ -2078,15 +2229,20 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         });
       }
     }
+    client.panel_owner_login = targetPanelOwner;
 
     if (client.remote_id) {
       try {
-        await panelRequest(st, 'PUT', `/api/ssh/accounts/${encodeURIComponent(client.remote_id)}`, {
+        const updateRemote = () =>
+          panelRequest(st, 'PUT', `/api/ssh/accounts/${encodeURIComponent(client.remote_id!)}`, {
           username: client.username,
           trafficLimitBytes: Math.round(client.quota_gb * GB_BYTES),
           maxLogin: client.max_login,
           remark: `[${targetLogin}] ${client.display_name}`,
         });
+        const context = previousPanelOwner ? getVendorPanelContext(st, prevLogin) : null;
+        if (context) await panelRequestContext.run(context, updateRemote);
+        else if (!previousPanelOwner) await updateRemote();
       } catch {
         // non-blocking if remote unreachable
       }
@@ -2276,6 +2432,122 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
 
   // ── RESELLER (AND PARTNER / DISTRIBUTOR / ADMIN) ENDPOINTS ───────────────
 
+  router.use('/reseller', (req, _res, next) => {
+    const session = (req as any).session;
+    if (!session?.login) return next();
+    const st = loadStore();
+    const login = sanitizeLogin(String(session.login));
+    const context = getVendorPanelContext(st, login);
+    const inaccessibleOwnedClient = Object.values(st.clients).some(
+      (client) =>
+        client.reseller_login === login &&
+        Boolean(client.panel_owner_login) &&
+        !st.vendor_panels[sanitizeLogin(client.panel_owner_login)]?.enabled
+    );
+    if (inaccessibleOwnedClient) {
+      return _res.status(403).json({
+        error: 'Le panel vendeur de vos clients est désactivé par l’administrateur.',
+        code: 'vendor_panel_disabled',
+      });
+    }
+    if (!context) return next();
+    return panelRequestContext.run(context, () => next());
+  });
+
+  function getAuthorizedVendorPanel(st: IphoneNpvStore, req: express.Request) {
+    const login = sanitizeLogin((req as any).session?.login);
+    const accounts = deps.listPortalResellers();
+    const vendor = accounts.find((item) => sanitizeLogin(item.login) === login);
+    const context = getVendorPanelContext(st, login);
+    return vendor?.account_kind === 'api_partner' && context?.ownerLogin === login ? context : null;
+  }
+
+  router.get('/reseller/panel', deps.requireAuth, requireIphoneAccess, (req, res) => {
+    const st = loadStore();
+    const context = getAuthorizedVendorPanel(st, req);
+    if (!context) return res.status(403).json({ error: 'Connexion à votre panel désactivée par l’administrateur.' });
+    const cfg = getEffectivePanelConfig(st);
+    return res.json({
+      panel: {
+        enabled: true,
+        panel_url: cfg.url,
+        panel_username: cfg.username,
+        has_password: Boolean(cfg.password),
+        has_token: Boolean(cfg.token),
+        configured: cfg.configured,
+        default_panel_method: cfg.defaultMethod,
+      },
+    });
+  });
+
+  router.put('/reseller/panel', deps.requireAuth, requireIphoneAccess, (req, res) => {
+    const st = loadStore();
+    const context = getAuthorizedVendorPanel(st, req);
+    if (!context) return res.status(403).json({ error: 'Connexion à votre panel désactivée par l’administrateur.' });
+    try {
+      const { panel_url, panel_username, panel_password, panel_token, default_panel_method } = req.body || {};
+      if (panel_url !== undefined) {
+        const url = normalizeAndValidatePanelUrl(String(panel_url));
+        if (url && new URL(url).protocol !== 'https:') {
+          return res.status(400).json({ error: 'Le panel doit utiliser une adresse HTTPS.' });
+        }
+        context.panel.panel_url = url;
+      }
+      if (panel_username !== undefined) context.panel.panel_username = String(panel_username).trim().slice(0, 120);
+      if (typeof panel_password === 'string' && panel_password.trim()) context.panel.panel_password = panel_password.trim();
+      if (typeof panel_token === 'string') {
+        if (panel_token.trim()) context.panel.panel_token = panel_token.trim();
+        else if (req.body?.clear_token === true) context.panel.panel_token = '';
+      }
+      if (typeof default_panel_method === 'string' && default_panel_method.trim()) {
+        context.panel.default_panel_method = default_panel_method.trim().slice(0, 40);
+      }
+      context.panel.updated_at = Math.floor(Date.now() / 1000);
+      saveStore(st);
+      invalidateAllPanelCaches();
+      const cfg = getEffectivePanelConfig(st);
+      return res.json({
+        ok: true,
+        panel: {
+          enabled: true,
+          panel_url: cfg.url,
+          panel_username: cfg.username,
+          has_password: Boolean(cfg.password),
+          has_token: Boolean(cfg.token),
+          configured: cfg.configured,
+          default_panel_method: cfg.defaultMethod,
+        },
+      });
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Configuration panel invalide.' });
+    }
+  });
+
+  router.post('/reseller/panel/test', deps.requireAuth, requireIphoneAccess, async (req, res) => {
+    const st = loadStore();
+    const context = getAuthorizedVendorPanel(st, req);
+    if (!context) return res.status(403).json({ error: 'Connexion à votre panel désactivée par l’administrateur.' });
+    try {
+      return await panelRequestContext.run(context, async () => {
+        invalidateRemoteCache();
+        const started = Date.now();
+        const me = await panelRequest<any>(st, 'GET', '/api/auth/me');
+        const accounts = await fetchRemoteAccounts(st, true);
+        syncClientsWithRemote(st, accounts);
+        const user = me?.user || me || {};
+        return res.json({
+          ok: true,
+          latency_ms: Math.max(1, Date.now() - started),
+          panel_user: user?.username || 'admin',
+          panel_role: user?.role || 'Admin',
+          remote_ssh_accounts: accounts.length,
+        });
+      });
+    } catch (err: any) {
+      return res.status(502).json({ error: err?.message || 'Échec de connexion au panel externe.' });
+    }
+  });
+
   router.get('/reseller/dashboard', deps.requireAuth, requireIphoneAccess, async (req, res) => {
     const st = loadStore();
     const session = (req as any).session;
@@ -2382,9 +2654,11 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       account: stats,
       insights,
       can_manage_team: canManageTeam,
+      can_manage_own_panel:
+        isApiPartnerLogin(login, deps.listPortalResellers()) && Boolean(st.vendor_panels[login]?.enabled),
       team_members: teamMembers,
       panel_configured: cfg.configured,
-      refund_policy: st.panel.refund_policy || 'remaining',
+      refund_policy: getCurrentPanelConfig(st).refund_policy || 'remaining',
       sync_warning: syncWarning,
       templates: enabledTemplates,
       packages: enabledPackages,
@@ -2755,6 +3029,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       const clientRec: IphoneClientRecord = {
         id: clientId,
         reseller_login: login,
+        panel_owner_login: panelRequestContext.getStore()?.ownerLogin || null,
         template_id: tpl.id,
         template_name: tpl.name,
         display_name: displayName,

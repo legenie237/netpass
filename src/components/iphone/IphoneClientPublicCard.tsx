@@ -14,6 +14,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import type { Lang } from '../../types';
+import { IphoneUsageMeter } from './IphoneUsageMeter';
 
 interface PublicCardPayload {
   display_name: string;
@@ -219,24 +220,17 @@ export function IphoneClientPublicCard({ token, lang, onToggleLang }: Props) {
                 </span>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-mono tabular-nums">
-                  <span className="font-semibold text-[#0A0A0A]">
-                    {formatUsage(card.used_gb, card.used_mb)} / {formatGb(card.quota_gb)}
-                  </span>
-                  <span className="text-neutral-500">
-                    {t('Reste', 'Left')} {formatGb(card.remaining_gb)} ({Math.max(0, Math.round((100 - card.usage_pct) * 10) / 10)}%)
-                  </span>
-                </div>
-                <div className="h-2 w-full bg-neutral-100 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      card.usage_pct >= 90 ? 'bg-[#DC2626]' : card.usage_pct >= 75 ? 'bg-[#D97706]' : 'bg-[#0A0A0A]'
-                    }`}
-                    style={{ width: `${Math.min(100, card.usage_pct)}%` }}
-                  />
-                </div>
-              </div>
+              <IphoneUsageMeter
+                label={t('Votre consommation internet', 'Your data usage')}
+                usedLabel={formatUsage(card.used_gb, card.used_mb)}
+                quotaLabel={formatGb(card.quota_gb)}
+                percent={card.usage_pct}
+                remainingLabel={t('Il vous reste', 'Remaining')}
+                remainingValue={formatGb(card.remaining_gb)}
+                warningLabel={t('À surveiller', 'Monitor usage')}
+                criticalLabel={t('Presque épuisé', 'Almost used')}
+                prominent
+              />
 
               <div className="grid grid-cols-3 gap-2 pt-1 border-t border-neutral-100 text-xs">
                 <div>

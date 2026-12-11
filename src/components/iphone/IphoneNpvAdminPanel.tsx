@@ -35,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Lang } from '../../types';
+import { IphoneUsageMeter } from './IphoneUsageMeter';
 import {
   IphoneNpvResellerPanel,
   type IphoneClientItem,
@@ -92,6 +93,8 @@ interface AdminResellerRow {
   parent_name?: string;
   parent_login?: string;
   enabled: boolean;
+  vendor_panel_enabled?: boolean;
+  vendor_panel_configured?: boolean;
   credited_gb: number;
   allocated_gb: number;
   available_gb: number;
@@ -510,6 +513,28 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
         !row.enabled
           ? t(`Espace iPhone activé pour @${row.login}.`, `iPhone space enabled for @${row.login}.`)
           : t(`Espace iPhone désactivé pour @${row.login}.`, `iPhone space disabled for @${row.login}.`)
+      );
+      await fetchOverview(false);
+    } catch (err: any) {
+      notify('err', err?.message || t('Erreur réseau.', 'Network error.'));
+    }
+  }
+
+  async function handleToggleVendorPanel(row: AdminResellerRow) {
+    try {
+      const enabled = !row.vendor_panel_enabled;
+      const res = await fetch(`/api/iphone/admin/resellers/${encodeURIComponent(row.login)}/vendor-panel`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || t('Échec de mise à jour.', 'Update failed.'));
+      notify(
+        'ok',
+        enabled
+          ? t(`Connexion panel autorisée pour @${row.login}.`, `Panel connection allowed for @${row.login}.`)
+          : t(`Connexion panel désactivée pour @${row.login}.`, `Panel connection disabled for @${row.login}.`)
       );
       await fetchOverview(false);
     } catch (err: any) {
@@ -1200,7 +1225,7 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                 type="button"
                 onClick={() => setSubTab(id)}
                 className={`px-3 py-2 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                  subTab === id ? 'bg-white text-[#0A0A0A] shadow-xs' : 'text-neutral-600 hover:text-[#0A0A0A]'
+                  subTab === id ? 'npv-tab-active' : 'text-neutral-600 hover:text-[#0A0A0A]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -1417,7 +1442,7 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                         type="button"
                         onClick={() => setRoleFilter(id)}
                         className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                          roleFilter === id ? 'bg-white text-[#0A0A0A] shadow-xs' : 'text-neutral-600 hover:text-[#0A0A0A]'
+                          roleFilter === id ? 'npv-tab-active' : 'text-neutral-600 hover:text-[#0A0A0A]'
                         }`}
                       >
                         {label}
@@ -1543,6 +1568,28 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                           >
                             {r.enabled ? t('Couper accès', 'Disable') : t('Activer accès', 'Enable')}
                           </button>
+                          {r.account_kind === 'api_partner' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleVendorPanel(r)}
+                              title={
+                                r.vendor_panel_enabled
+                                  ? t('Le partenaire peut configurer son panel iPhone', 'Partner can configure their iPhone panel')
+                                  : t('Autoriser le partenaire à connecter son panel', 'Allow partner to connect their panel')
+                              }
+                              className={`h-8 px-3 rounded-md border text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                                r.vendor_panel_enabled
+                                  ? 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                                  : 'border-neutral-300 bg-white hover:bg-neutral-100 text-[#0A0A0A]'
+                              }`}
+                            >
+                              {r.vendor_panel_enabled
+                                ? r.vendor_panel_configured
+                                  ? t('Panel vendeur configuré', 'Seller panel configured')
+                                  : t('Panel autorisé', 'Panel authorized')
+                                : t('Autoriser panel', 'Allow panel')}
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1949,7 +1996,7 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                     type="button"
                     onClick={() => setClientStatusFilter(id)}
                     className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
-                      clientStatusFilter === id ? 'bg-white text-[#0A0A0A] shadow-xs' : 'text-neutral-600 hover:text-[#0A0A0A]'
+                      clientStatusFilter === id ? 'npv-tab-active' : 'text-neutral-600 hover:text-[#0A0A0A]'
                     }`}
                   >
                     {label}
@@ -2093,9 +2140,6 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                             <div className="flex flex-wrap items-center gap-x-3 text-xs text-neutral-500 font-mono tabular-nums">
                               <span className="text-[#0A0A0A]">{c.username}</span>
                               <span>·</span>
-                              <span>
-                                {formatUsage(c.used_gb, c.used_mb)} / {formatGb(c.quota_gb)} ({c.usage_pct}%)
-                              </span>
                               <span>·</span>
                               <span className="inline-flex items-center gap-1">
                                 <Wifi className={`w-3 h-3 ${c.online_sessions > 0 ? 'text-[#16A34A]' : 'text-neutral-400'}`} />
@@ -2108,6 +2152,18 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                                   ? ` (${c.days_remaining}j)`
                                   : ''}
                               </span>
+                            </div>
+                            <div className="max-w-md">
+                              <IphoneUsageMeter
+                                label={t('Consommation', 'Usage')}
+                                usedLabel={formatUsage(c.used_gb, c.used_mb)}
+                                quotaLabel={formatGb(c.quota_gb)}
+                                percent={c.usage_pct}
+                                remainingLabel={t('Reste', 'Left')}
+                                remainingValue={formatGb(c.remaining_gb)}
+                                warningLabel={t('À surveiller', 'Monitor usage')}
+                                criticalLabel={t('Presque épuisé', 'Almost used')}
+                              />
                             </div>
                           </div>
                         </div>
@@ -2468,7 +2524,7 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                   type="button"
                   onClick={() => setGbForm((p) => ({ ...p, mode: 'credit' }))}
                   className={`py-2 rounded-md text-xs font-semibold cursor-pointer ${
-                    gbForm.mode === 'credit' ? 'bg-white text-[#0A0A0A] shadow-xs' : 'text-neutral-600'
+                    gbForm.mode === 'credit' ? 'npv-tab-active' : 'text-neutral-600'
                   }`}
                 >
                   + {t('Créditer des Go', 'Credit GB')}
@@ -2477,7 +2533,7 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                   type="button"
                   onClick={() => setGbForm((p) => ({ ...p, mode: 'debit' }))}
                   className={`py-2 rounded-md text-xs font-semibold cursor-pointer ${
-                    gbForm.mode === 'debit' ? 'bg-white text-[#0A0A0A] shadow-xs' : 'text-neutral-600'
+                    gbForm.mode === 'debit' ? 'npv-tab-active' : 'text-neutral-600'
                   }`}
                 >
                   − {t('Retirer des Go', 'Debit GB')}
@@ -3089,24 +3145,32 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
             </div>
             <div className="p-5 space-y-4 overflow-y-auto">
               {packClient.public_card_url && (
-                <div className="p-3 rounded-lg border border-neutral-200 bg-neutral-50 flex items-center justify-between gap-2 text-xs">
-                  <span className="truncate font-mono text-[11px]">{`${window.location.origin}${packClient.public_card_url}`}</span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void copyText('admin_card', `${window.location.origin}${packClient.public_card_url}`)}
-                      className="h-7 px-2 rounded border border-neutral-300 bg-white font-semibold cursor-pointer"
-                    >
-                      {copiedKey === 'admin_card' ? t('Copié', 'Copied') : t('Copier', 'Copy')}
-                    </button>
-                    <a
-                      href={packClient.public_card_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="h-7 px-2 rounded border border-neutral-300 bg-white inline-flex items-center"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                <div className="p-3 rounded-lg border border-neutral-200 bg-neutral-50 space-y-2">
+                  <p className="text-[11px] text-neutral-600">
+                    {t(
+                      'Le client peut suivre sa consommation et ses Go restants depuis cette fiche.',
+                      'The client can track data usage and remaining GB from this card.'
+                    )}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate font-mono text-[11px]">{`${window.location.origin}${packClient.public_card_url}`}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void copyText('admin_card', `${window.location.origin}${packClient.public_card_url}`)}
+                        className="h-7 px-2 rounded border border-neutral-300 bg-white font-semibold cursor-pointer"
+                      >
+                        {copiedKey === 'admin_card' ? t('Copié', 'Copied') : t('Copier', 'Copy')}
+                      </button>
+                      <a
+                        href={packClient.public_card_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-7 px-2 rounded border border-neutral-300 bg-white inline-flex items-center"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
                   </div>
                 </div>
               )}
