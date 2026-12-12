@@ -8514,7 +8514,6 @@ async function startServer() {
 
   plusDeSousDistributeurs();
   prixSelonRang();
-  bilanGainsSimples();
   setTimeout(() => void controlerTousLesWebhooks('démarrage').catch((e) => console.warn('[webhooks] contrôle :', e?.message || e)), 20_000);
   const webhooksTimer = setInterval(() => void controlerTousLesWebhooks('toutes les 6 h').catch(() => undefined), 6 * 3600_000);
   webhooksTimer.unref?.();
