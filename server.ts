@@ -2,7 +2,6 @@ import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { execFile } from 'node:child_process';
 import { Stockage } from './server/stockage.ts';
 import { appareilsDuCode } from './server/appareils.ts';
 import { createIphoneNpvModule } from './src/components/iphone/iphoneNpvModule.ts';
@@ -1392,23 +1391,9 @@ function clearLoginFailure(key: string) {
 }
 
 // Geny Official Partner API Client
-// 12/12 : quand Geny change d'adresse (panne de domaine), le serveur pouvait garder l'ancienne adresse en mémoire
-// et tomber sur une page « domaine suspendu » au lieu de l'API. Dans ce cas on vide la mémoire DNS du serveur
-// (au plus une fois toutes les 2 minutes) pour qu'il reprenne la bonne adresse tout seul.
-let dernierVidageDns = 0;
-function viderMemoireDns(raison: string) {
-  const now = Date.now();
-  if (now - dernierVidageDns < 2 * 60_000) return;
-  dernierVidageDns = now;
-  try {
-    execFile('resolvectl', ['flush-caches'], { timeout: 10_000 }, (e) =>
-      console.warn(`[geny-api] ${raison} : mémoire DNS du serveur ${e ? 'non vidée (' + e.message + ')' : 'vidée'}`)
-    );
-  } catch (e: any) {
-    console.warn('[geny-api] vidage DNS impossible :', e?.message || e);
-  }
-}
-
+// 12/12 : quand Geny change d'adresse (panne de domaine), le serveur pouvait tomber sur une page « domaine suspendu »
+// au lieu de l'API et afficher « Aucun forfait ». Une telle page est maintenant une erreur (jamais une liste vide) ;
+// la mémoire DNS est vidée par le minuteur système netpass-dns-geny (root), toutes les 2 minutes si besoin.
 async function callGenyApi(
   endpoint: string,
   method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
@@ -1450,7 +1435,6 @@ async function callGenyApi(
     err.status = isTimeout ? 504 : 502;
     err.code = isTimeout ? 'upstream_timeout' : 'upstream_network_error';
     err.isNetworkOrTimeout = true;
-    if (!isTimeout) viderMemoireDns('connexion impossible');
     throw err;
   } finally {
     clearTimeout(timeout);
@@ -1468,7 +1452,6 @@ async function callGenyApi(
   // Réponse qui n'est pas celle de l'API (page web, ex. « domaine suspendu ») : on ne la prend jamais pour bonne
   if (text && json.raw !== undefined && /<html|<!doctype/i.test(text.slice(0, 300))) {
     console.warn(`[geny-api] ${method} ${endpoint} -> ${resp.status} page web au lieu de l'API`);
-    viderMemoireDns('page web au lieu de l\u2019API');
     const err: any = new Error('Connexion momentanément interrompue avec le serveur.');
     err.status = 502;
     err.code = 'upstream_not_api';
