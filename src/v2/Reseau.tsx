@@ -93,9 +93,9 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert }: { me: PortalMe; ouvri
       {onglet === 'vendeurs' ? <Vendeurs /> : (<>
       <p className="m-0 text-[13px] text-slate-600">
         {estDistrib
-          ? 'Vos revendeurs paient le forfait au prix que vous fixez. Vous gagnez la différence avec votre prix fournisseur.'
+          ? 'Vos revendeurs paient le forfait au prix que vous fixez. Vous gagnez la différence avec votre propre prix, sur chacun de leurs achats.'
           : onglet === 'distrib'
-            ? 'Les distributeurs gagnent sur leurs ventes et celles de leurs revendeurs. Vous touchez votre commission sur chaque forfait.'
+            ? 'Chaque distributeur paie exactement le prix que vous lui fixez (touchez son nom puis « Modifier ses prix »). Il gagne seulement sur les achats de ses revendeurs, jamais sur les siens.'
             : 'Les revendeurs simples paient juste le forfait. Toute la marge vous revient.'}
       </p>
       {limites ? (
