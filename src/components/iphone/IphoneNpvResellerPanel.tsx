@@ -1995,47 +1995,6 @@ export function IphoneNpvResellerPanel({ lang, onUnauthorized }: Props) {
                 </div>
               )}
 
-              {/* Quick Package Presets from Admin */}
-              {(data?.packages?.length || 0) > 0 && (
-                <div>
-                  <label className="block text-xs font-semibold text-[#0A0A0A] mb-1.5">
-                    {t('Forfaits rapides', 'Quick offers')}
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {data!.packages!.map((pkg) => {
-                      const active =
-                        createForm.quota_gb === pkg.quota_gb &&
-                        createForm.duration_days === pkg.duration_days &&
-                        createForm.max_login === pkg.max_login;
-                      return (
-                        <button
-                          key={pkg.id}
-                          type="button"
-                          onClick={() =>
-                            setCreateForm((p) => ({
-                              ...p,
-                              quota_gb: pkg.quota_gb,
-                              duration_days: pkg.duration_days,
-                              max_login: pkg.max_login,
-                              template_id: pkg.template_id && data!.templates.some((tpl) => tpl.id === pkg.template_id) ? pkg.template_id : p.template_id,
-                            }))
-                          }
-                          className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
-                            active ? 'border-[#0A0A0A] bg-neutral-50' : 'border-neutral-200 bg-white hover:bg-neutral-50'
-                          }`}
-                        >
-                          <div className="text-xs font-bold text-[#0A0A0A] truncate">{pkg.name}</div>
-                          <div className="text-[11px] text-neutral-500 font-mono tabular-nums mt-0.5">
-                            {pkg.quota_gb} Go · {pkg.duration_days}j · {pkg.max_login} {t('app.', 'dev.')}
-                            {pkg.suggested_price_fcfa > 0 ? ` · ${pkg.suggested_price_fcfa} F` : ''}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               <div>
                 <label className="block text-xs font-semibold text-[#0A0A0A] mb-1.5">
                   {t('Modèle / Opérateur', 'Template / Operator')}
@@ -2149,6 +2108,7 @@ export function IphoneNpvResellerPanel({ lang, onUnauthorized }: Props) {
                       <button
                         key={d}
                         type="button"
+                        aria-pressed={createForm.duration_days === d}
                         onClick={() => setCreateForm((p) => ({ ...p, duration_days: d }))}
                         className={`flex-1 py-1 rounded border text-[11px] font-mono font-semibold cursor-pointer ${
                           createForm.duration_days === d
@@ -2163,7 +2123,7 @@ export function IphoneNpvResellerPanel({ lang, onUnauthorized }: Props) {
                   <input
                     type="number"
                     min={1}
-                    max={3650}
+                    max={365}
                     value={createForm.duration_days}
                     onChange={(e) => setCreateForm((p) => ({ ...p, duration_days: Math.max(1, Number(e.target.value) || 1) }))}
                     className="w-full h-9 px-3 rounded-lg border border-neutral-300 bg-white text-sm font-mono tabular-nums focus:outline-none focus:border-[#0A0A0A]"
@@ -2297,8 +2257,8 @@ export function IphoneNpvResellerPanel({ lang, onUnauthorized }: Props) {
                   </div>
                   <p className="text-[11px] text-neutral-500">
                     {t(
-                      'Votre client peut suivre les Go consommés et restants, télécharger le .npvt et copier ses accès sur cette page.',
-                      'Your client can track used and remaining GB, download the .npvt file, and copy SSH credentials on this page.'
+                      'Votre client verra uniquement les Go consommés et restants sur cette page.',
+                      'Your client will only see used and remaining GB on this page.'
                     )}
                   </p>
                 </div>

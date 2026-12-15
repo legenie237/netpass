@@ -29,6 +29,20 @@ test('only an API partner can be granted a vendor-owned panel', () => {
   assert.equal(isApiPartnerLogin('ordinary-reseller', accounts), false);
 });
 
+test('client creation form has no suggested packages or prices but keeps individual settings', () => {
+  const source = fs.readFileSync(new URL('../src/components/iphone/IphoneNpvResellerPanel.tsx', import.meta.url), 'utf8');
+  const createFormStart = source.indexOf('{/* MODAL: CREATE CLIENT */}');
+  const nextModalStart = source.indexOf('{/* MODAL: PACK CLIENT', createFormStart);
+  assert.notEqual(createFormStart, -1);
+  assert.notEqual(nextModalStart, -1);
+  const createForm = source.slice(createFormStart, nextModalStart);
+
+  assert.doesNotMatch(createForm, /Forfaits rapides|Quick offers|suggested_price_fcfa/);
+  assert.match(createForm, /Quota en Go/);
+  assert.match(createForm, /Durée \(jours\)/);
+  assert.match(createForm, /Sessions max/);
+});
+
 test('client accounts resolve only to their actual vendor owner', () => {
   assert.equal(getVendorPanelOwnerLogin('vendor-one', accounts), 'vendor-one');
   assert.equal(getVendorPanelOwnerLogin('direct-reseller', accounts), 'vendor-one');
@@ -258,4 +272,180 @@ test('admin deletion uses the client vendor panel and recovers its unused GB for
   assert.equal(updatedStore.resellers['direct-reseller'].allocated_gb, 4);
   assert.equal(updatedStore.ledger.at(-1).delta_gb, 6);
   assert.match(updatedStore.ledger.at(-1).note, /Récupération admin/);
+});
+
+test('client creation corrects a panel default expiry to the selected number of days', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iphone-client-duration-'));
+  fs.writeFileSync(
+    path.join(dataDir, 'iphone-npv-store.json'),
+    JSON.stringify({
+      version: 2,
+      panel: {
+        panel_url: 'https://panel.example.test',
+        panel_token: 'panel-token',
+        refund_policy: 'remaining',
+      },
+      templates: {
+        template1: {
+          id: 'template1',
+          name: 'Template one',
+          operator: 'Operator',
+          panel_method: 'SSH WS',
+          enabled: true,
+          protocol: { sshHost: '' },
+        },
+      },
+      resellers: {
+        'ordinary-reseller': {
+          login: 'ordinary-reseller',
+          enabled: true,
+          credited_gb: 100,
+          allocated_gb: 0,
+          created_at: 1,
+          updated_at: 1,
+        },
+      },
+    })
+  );
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as express.Request & { session?: unknown }).session = { login: 'ordinary-reseller', role: 'reseller' };
+    next();
+  });
+  app.use(
+    '/api/iphone',
+    createIphoneNpvModule({
+      dataDir,
+      requireAuth: (_req, _res, next) => next(),
+      listPortalResellers: () => accounts,
+    }).router
+  );
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const originalFetch = globalThis.fetch;
+  const remoteRequests: { url: string; method: string; body: any }[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = String(init?.method || 'GET');
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+    remoteRequests.push({ url, method, body });
+    if (url === 'https://panel.example.test/api/ssh/accounts' && method === 'POST') {
+      return new Response(
+        JSON.stringify({
+          account: {
+            id: 'remote-client1',
+            username: body.username,
+            enabled: true,
+            durationDays: 30,
+            expireDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+          },
+        }),
+        { status: 201 }
+      );
+    }
+    if (url === 'https://panel.example.test/api/ssh/accounts/remote-client1/renew' && method === 'POST') {
+      return new Response(JSON.stringify({ expireDate: body.expireDate, enabled: true, status: 'active' }), { status: 200 });
+    }
+    throw new Error(`Unexpected panel request: ${method} ${url}`);
+  }) as typeof fetch;
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const address = server.address() as AddressInfo;
+  const response = await originalFetch(`http://127.0.0.1:${address.port}/api/iphone/reseller/clients`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      template_id: 'template1',
+      display_name: 'Customer One',
+      quota_gb: 5,
+      duration_days: 7,
+      max_login: 1,
+    }),
+  });
+  assert.equal(response.status, 201);
+  const payload = await response.json();
+  const createRequest = remoteRequests.find((request) => request.url.endsWith('/api/ssh/accounts') && request.method === 'POST');
+  const renewRequest = remoteRequests.find((request) => request.url.endsWith('/remote-client1/renew'));
+  assert.equal(createRequest?.body.durationDays, 7);
+  assert.equal(renewRequest?.body.addDurationDays, 7);
+  assert.equal(payload.client.duration_days, 7);
+  assert.ok(Math.abs(Date.parse(payload.client.expire_date) - Date.parse(renewRequest?.body.expireDate)) < 1000);
+});
+
+test('public client usage link exposes only consumption counters, not setup or SSH details', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iphone-public-usage-'));
+  fs.writeFileSync(
+    path.join(dataDir, 'iphone-npv-store.json'),
+    JSON.stringify({
+      version: 2,
+      panel: { panel_url: '', panel_username: '', panel_password: '', panel_token: '' },
+      templates: {
+        template1: {
+          id: 'template1',
+          name: 'Hidden template',
+          description: 'Private setup instructions',
+          operator: 'Hidden operator',
+          protocol: { sshHost: 'ssh.internal.example' },
+        },
+      },
+      resellers: {
+        'direct-reseller': { support_phone: '+237600000000', whatsapp_signature: 'Private support note' },
+      },
+      clients: {
+        client1: {
+          id: 'client1',
+          reseller_login: 'direct-reseller',
+          template_id: 'template1',
+          template_name: 'Hidden template',
+          display_name: 'Customer One',
+          public_token: 'a'.repeat(32),
+          username: 'secret-user',
+          password: 'secret-password',
+          quota_gb: 5,
+          duration_days: 7,
+          max_login: 1,
+          expire_date: '2026-12-18T00:00:00.000Z',
+          enabled: true,
+          status: 'active',
+          last_used_bytes: 2 * 1024 ** 3,
+          last_online_sessions: 1,
+          remote_id: 'remote-client1',
+          created_at: 1,
+          updated_at: 1,
+        },
+      },
+    })
+  );
+  const app = express();
+  app.use(express.json());
+  app.use(
+    '/api/iphone',
+    createIphoneNpvModule({
+      dataDir,
+      requireAuth: (_req, _res, next) => next(),
+      listPortalResellers: () => accounts,
+    }).router
+  );
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const address = server.address() as AddressInfo;
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/iphone/public/card/${'a'.repeat(32)}`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const json = await response.json();
+  assert.deepEqual(Object.keys(json.card).sort(), ['display_name', 'quota_gb', 'remaining_gb', 'usage_pct', 'used_gb', 'used_mb']);
+  assert.equal(JSON.stringify(json).includes('secret-password'), false);
+  assert.equal(JSON.stringify(json).includes('ssh.internal.example'), false);
+  assert.equal(json.card.used_gb, 2);
+  assert.equal(json.card.remaining_gb, 3);
 });

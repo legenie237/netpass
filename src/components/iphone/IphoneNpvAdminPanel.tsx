@@ -3162,8 +3162,8 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                 <div className="p-3 rounded-lg border border-neutral-200 bg-neutral-50 space-y-2">
                   <p className="text-[11px] text-neutral-600">
                     {t(
-                      'Le client peut suivre sa consommation et ses Go restants depuis cette fiche.',
-                      'The client can track data usage and remaining GB from this card.'
+                      'Le client verra uniquement les Go consommés et restants sur cette page.',
+                      'The client will only see used and remaining GB on this page.'
                     )}
                   </p>
                   <div className="flex items-center justify-between gap-2 text-xs">

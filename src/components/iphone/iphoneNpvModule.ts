@@ -1432,11 +1432,11 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     return res.sendFile(filePath);
   });
 
-  // Public customer setup card JSON (/iphone-card/:token in React UI)
+  // Token-gated endpoint: only exposes counters needed for the public usage view.
   router.get('/public/card/:token', async (req, res) => {
     const token = String(req.params.token || '').trim();
     if (!/^[a-f0-9]{32}$/.test(token)) {
-      return res.status(404).json({ error: 'Lien de configuration introuvable.' });
+      return res.status(404).json({ error: 'Lien de consommation introuvable.' });
     }
     const st = loadStore();
     const client = Object.values(st.clients).find((c) => c.public_token === token);
@@ -1444,60 +1444,45 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       return res.status(404).json({ error: 'Cette fiche client n’existe plus ou le lien a été révoqué.' });
     }
 
-    let remoteMatch: RemoteSshAccount | null = null;
     const clientPanelOwner = sanitizeLogin(client.panel_owner_login);
     const panelContext = clientPanelOwner ? getVendorPanelContext(st, clientPanelOwner) : null;
-    const loadRemoteMatch = async () => {
-      if (clientPanelOwner && !panelContext) return;
+    const loadRemoteMatch = async (): Promise<RemoteSshAccount | null> => {
+      if (clientPanelOwner && !panelContext) return null;
       const cfg = getEffectivePanelConfig(st);
-      if (!cfg.configured) return;
+      if (!cfg.configured) return null;
       try {
         const list = await fetchRemoteAccounts(st, false);
         syncClientsWithRemote(st, list);
-        remoteMatch =
+        return (
           list.find((r) => (client.remote_id && r.id === client.remote_id) || r.username.toLowerCase() === client.username.toLowerCase()) ||
-          null;
+          null
+        );
       } catch {
-        // fallback cleanly to locally synced fields
+        return null;
       }
     };
-    if (panelContext) await panelRequestContext.run(panelContext, loadRemoteMatch);
-    else await loadRemoteMatch();
+    const remoteMatch = panelContext
+      ? await panelRequestContext.run(panelContext, loadRemoteMatch)
+      : await loadRemoteMatch();
 
-    const s = serializeClient(st, client, remoteMatch);
-    const tpl = st.templates[client.template_id];
-    const owner = st.resellers[client.reseller_login];
+    const usedBytes = remoteMatch ? remoteMatch.trafficUsedBytes : client.last_used_bytes || 0;
+    const limitBytes =
+      remoteMatch && remoteMatch.trafficLimitBytes > 0
+        ? remoteMatch.trafficLimitBytes
+        : Math.round(client.quota_gb * GB_BYTES);
+    const quotaGb = roundGb(limitBytes / GB_BYTES);
+    const usedGb = roundGb(usedBytes / GB_BYTES);
+    const usagePct = quotaGb > 0 ? Math.min(100, Math.round((usedGb / quotaGb) * 1000) / 10) : 0;
 
+    res.setHeader('Cache-Control', 'no-store');
     return res.json({
       card: {
-        display_name: s.display_name,
-        template_name: s.template_name,
-        operator: s.operator,
-        description: tpl?.description || '',
-        username: s.username,
-        password: s.password,
-        quota_gb: s.quota_gb,
-        used_gb: s.used_gb,
-        used_mb: s.used_mb,
-        remaining_gb: s.remaining_gb,
-        usage_pct: s.usage_pct,
-        max_login: s.max_login,
-        online_sessions: s.online_sessions,
-        expire_date: s.expire_date,
-        days_remaining: s.days_remaining,
-        is_expired: s.is_expired,
-        enabled: s.enabled,
-        status: s.status,
-        npvt_link: s.npvt_link,
-        locked_npvt: s.locked_npvt
-          ? {
-              filename: s.locked_npvt.filename,
-              size_bytes: s.locked_npvt.size_bytes,
-              public_download_url: s.locked_npvt.public_download_url,
-            }
-          : null,
-        support_phone: owner?.support_phone || '',
-        whatsapp_signature: owner?.whatsapp_signature || '',
+        display_name: client.display_name,
+        quota_gb: quotaGb,
+        used_gb: usedGb,
+        used_mb: Math.round((usedBytes / MB_BYTES) * 10) / 10,
+        remaining_gb: Math.max(0, roundGb(quotaGb - usedGb)),
+        usage_pct: usagePct,
       },
     });
   });
@@ -3054,6 +3039,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         : generateClientPassword();
 
     const expireDateIso = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+    let expireDate = expireDateIso;
     const trafficLimitBytes = Math.round(quotaGb * GB_BYTES);
 
     try {
@@ -3069,7 +3055,51 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       });
       invalidateRemoteCache();
 
-      const remoteNorm = normalizeRemoteAccount(created?.account || created?.data || created);
+      let remoteNorm = normalizeRemoteAccount(created?.account || created?.data || created);
+      const requestedExpiry = Date.parse(expireDateIso);
+      const returnedExpiry = remoteNorm.expireDate ? Date.parse(remoteNorm.expireDate) : NaN;
+      if (!Number.isFinite(returnedExpiry) || Math.abs(returnedExpiry - requestedExpiry) > 60_000) {
+        if (!remoteNorm.id) {
+          throw new Error(`Le panel n’a pas confirmé la durée de ${durationDays} jours et n’a fourni aucun identifiant pour la corriger.`);
+        }
+        try {
+          const renewed: any = await panelRequest(
+            st,
+            'POST',
+            `/api/ssh/accounts/${encodeURIComponent(remoteNorm.id)}/renew`,
+            {
+              addDurationDays: durationDays,
+              expireDate: expireDateIso,
+              status: 'active',
+              enabled: true,
+              resetTraffic: false,
+            }
+          );
+          const renewedData = renewed?.account || renewed?.data || renewed;
+          expireDate = renewedData?.expireDate || expireDateIso;
+          remoteNorm = {
+            ...remoteNorm,
+            expireDate,
+            durationDays: Number(renewedData?.durationDays) || durationDays,
+          };
+          const correctedExpiry = Date.parse(expireDate);
+          if (!Number.isFinite(correctedExpiry) || Math.abs(correctedExpiry - requestedExpiry) > 60_000) {
+            throw new Error('La date d’expiration renvoyée par le panel ne correspond toujours pas à la durée demandée.');
+          }
+        } catch (durationError: any) {
+          try {
+            await panelRequest(st, 'DELETE', `/api/ssh/accounts/${encodeURIComponent(remoteNorm.id)}`);
+          } catch (cleanupError) {
+            console.error('[iphone-npv] Failed to remove client with incorrect duration:', cleanupError);
+          }
+          throw new Error(
+            `Le panel n’a pas appliqué les ${durationDays} jours demandés. La création a été annulée : ${durationError?.message || 'durée non confirmée'}.`
+          );
+        }
+      } else {
+        expireDate = remoteNorm.expireDate || expireDateIso;
+      }
+
       const now = Math.floor(Date.now() / 1000);
       const clientId = `iph_c_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
 
@@ -3090,7 +3120,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         quota_gb: quotaGb,
         duration_days: durationDays,
         max_login: maxLogin,
-        expire_date: remoteNorm.expireDate || expireDateIso,
+        expire_date: expireDate,
         enabled: remoteNorm.enabled !== false,
         status: remoteNorm.status || 'active',
         last_used_bytes: 0,
