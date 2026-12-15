@@ -1,0 +1,26 @@
+cd /opt/netpass/app || { echo "ERREUR : dossier introuvable"; exit 1; }
+if grep -q "APPLI_NETPASS" src/v2/api.ts; then echo "DEJA INSTALLE : rien a faire."; exit 0; fi
+[ -s /var/www/netpass-wk/Netpass.apk ] || { echo "ERREUR : Netpass.apk pas encore sur le serveur. Rien n'a change."; exit 1; }
+chmod 644 /var/www/netpass-wk/Netpass.apk
+N=/etc/nginx/sites-enabled/netpass
+if ! grep -q "netpass.apk" $N; then cp $N /root/nginx-netpass-avant-appli-netpass.bak; sed -i '/location = \/.well-known\/assetlinks.json/a\    location = /netpass.apk { alias /var/www/netpass-wk/Netpass.apk; default_type application/vnd.android.package-archive; add_header Cache-Control "no-cache"; }' $N; if nginx -t 2>/dev/null; then systemctl reload nginx; else cp /root/nginx-netpass-avant-appli-netpass.bak $N; echo "ERREUR nginx, ancien reglage remis. Rien n'a change."; exit 1; fi; fi
+tr -d '\n\r ' < /tmp/nppn/p.b64 | base64 -d > /tmp/nppn/maj.xz 2>/dev/null
+[ "$(sha256sum /tmp/nppn/maj.xz | cut -c1-16)" = "2ad306001b8d2557" ] || { echo "ERREUR : copie abimee."; exit 1; }
+xz -dc /tmp/nppn/maj.xz > /tmp/nppn/maj.diff || { echo "ERREUR xz."; exit 1; }
+patch -p1 --dry-run -s < /tmp/nppn/maj.diff >/tmp/nppn/dry.log 2>&1 || { echo "ERREUR : fichiers pas ceux attendus."; head -5 /tmp/nppn/dry.log; exit 1; }
+OWNER=$(stat -c %U package.json)
+SAUV=/root/netpass-avant-appli-netpass
+F="src/v2/Connexion.tsx src/v2/api.ts"
+rm -rf "$SAUV"; mkdir -p "$SAUV"; tar czf "$SAUV/fichiers.tgz" $F; tar czf "$SAUV/dist.tgz" dist
+restaurer() { tar xzf "$SAUV/fichiers.tgz"; rm -rf ./dist; tar xzf "$SAUV/dist.tgz"; }
+patch -p1 -s --no-backup-if-mismatch < /tmp/nppn/maj.diff || { restaurer; echo "ERREUR patch, ancienne version remise"; exit 1; }
+H=$(sha256sum $F | cut -c1-16 | tr '\n' ' ')
+[ "$H" = "58d42503d8b1f426 d163276adb5400f8 " ] || { restaurer; echo "ERREUR resultat inattendu, ancienne version remise"; exit 1; }
+chown "$OWNER":"$OWNER" $F
+if ! sudo -u "$OWNER" -H npm run build >/tmp/netpass-build.log 2>&1; then restaurer; echo "ERREUR build, ancienne version remise :"; tail -n 15 /tmp/netpass-build.log; exit 1; fi
+chown -R "$OWNER":"$OWNER" dist
+sleep 2
+C=$(curl -s -o /dev/null -w "%{http_code}" https://netpass01.com/)
+A=$(curl -s -o /dev/null -w "%{http_code} %{content_type} %{size_download}" https://netpass01.com/netpass.apk)
+rm -rf /tmp/nppn
+echo "=== RESULTAT ==="; echo "appli-netpass OK"; systemctl is-active netpass; echo "page $C / apk $A"; echo "=== FIN ==="

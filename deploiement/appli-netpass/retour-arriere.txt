@@ -1,0 +1,1 @@
+cd /opt/netpass/app && SAUV=/root/netpass-avant-appli-netpass && [ -f "$SAUV/fichiers.tgz" ] && tar xzf "$SAUV/fichiers.tgz" && rm -rf ./dist && tar xzf "$SAUV/dist.tgz" && chown -R "$(stat -c %U package.json)":"$(stat -c %U package.json)" src dist && echo "retour OK (le lien /netpass.apk reste dans Nginx, sans danger)"

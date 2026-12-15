@@ -79,6 +79,9 @@ export const APPLIS = [
   { nom: 'Linux', detail: 'Ubuntu / Debian (.deb)', chemin: '/api/v1/app/linux-amd64.deb', fichier: 'Netpass-linux-amd64.deb' },
 ] as const;
 
+// Appli Netpass (APK faite avec PWABuilder), servie par Nginx sur /netpass.apk
+export const APPLI_NETPASS = { chemin: '/netpass.apk', fichier: 'Netpass.apk' } as const;
+
 export const texteApplis = () =>
   `\n\nInstallez l'application :\n${APPLIS.map((a) => `${a.nom} : ${window.location.origin}${a.chemin}`).join('\n')}`;
 

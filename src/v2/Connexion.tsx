@@ -1,6 +1,6 @@
 // Page de connexion Netpass 2027
 import React, { useState } from 'react';
-import { api, APPLIS } from './api';
+import { api, APPLIS, APPLI_NETPASS } from './api';
 import { Alert, Button, Field, inputCls } from './ui';
 
 export function Connexion({ onConnecte }: { onConnecte: () => void }) {
@@ -55,7 +55,21 @@ export function Connexion({ onConnecte }: { onConnecte: () => void }) {
       </form>
       <section className="max-w-sm w-full mx-auto px-6 mt-6 mb-10 flex flex-col gap-2.5" aria-labelledby="titre-applis">
         <h2 id="titre-applis" className="m-0 text-[13px] font-bold tracking-wide uppercase text-slate-500">
-          Télécharger l’application
+          Appli Netpass
+        </h2>
+        <a
+          href={APPLI_NETPASS.chemin}
+          download={APPLI_NETPASS.fichier}
+          className="flex items-center gap-3 min-h-[60px] px-4 py-2.5 rounded-2xl bg-[#0f766e] text-white shadow-sm active:scale-[0.99]"
+        >
+          <img src="/netpass-192.png" alt="" width={40} height={40} className="flex-none rounded-xl bg-white" />
+          <span className="flex flex-col leading-tight">
+            <b className="text-[15px]">Appli Netpass · Android</b>
+            <span className="text-[12.5px] text-teal-100">Pour vendre depuis votre téléphone</span>
+          </span>
+        </a>
+        <h2 className="m-0 mt-3 text-[13px] font-bold tracking-wide uppercase text-slate-500">
+          Appli de connexion (pour utiliser les codes)
         </h2>
         {APPLIS.map((a) => (
           <a
@@ -68,7 +82,7 @@ export function Connexion({ onConnecte }: { onConnecte: () => void }) {
               ↓
             </span>
             <span className="flex flex-col leading-tight">
-              <b className="text-[15px]">Appli Netpass · {a.nom}</b>
+              <b className="text-[15px]">{a.nom}</b>
               <span className="text-[12.5px] text-slate-500">{a.detail}</span>
             </span>
           </a>
