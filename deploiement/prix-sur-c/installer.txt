@@ -1,0 +1,23 @@
+cd /opt/netpass/app || { echo "ERREUR : dossier introuvable"; exit 1; }
+if grep -q "upstream_not_api" server.ts; then echo "DEJA INSTALLE : rien a faire."; exit 0; fi
+tr -d '\n\r ' < /tmp/nppf/p.b64 | base64 -d > /tmp/nppf/maj.xz 2>/dev/null
+[ "$(sha256sum /tmp/nppf/maj.xz | cut -c1-16)" = "b8525a5455a2ae14" ] || { echo "ERREUR : copie abimee. Rien n'a change."; exit 1; }
+xz -dc /tmp/nppf/maj.xz > /tmp/nppf/maj.diff || { echo "ERREUR xz. Rien n'a change."; exit 1; }
+patch -p1 --dry-run -s < /tmp/nppf/maj.diff >/tmp/nppf/dry.log 2>&1 || { echo "ERREUR : fichiers pas ceux attendus. Rien n'a change."; head -5 /tmp/nppf/dry.log; exit 1; }
+OWNER=$(stat -c %U package.json)
+SAUV=/root/netpass-avant-prix-sur-c
+F="server.ts src/components/BulkPricesPanel.tsx src/components/PartsEditor.tsx src/components/WhatsAppBotCard.tsx src/v2/Gains.tsx src/v2/Outils.tsx"
+rm -rf /root/netpass-avant-prix-sur-c; mkdir -p "$SAUV"; tar czf "$SAUV/fichiers.tgz" $F; tar czf "$SAUV/dist.tgz" dist
+restaurer() { tar xzf "$SAUV/fichiers.tgz"; rm -rf ./dist; tar xzf "$SAUV/dist.tgz"; }
+patch -p1 -s --no-backup-if-mismatch < /tmp/nppf/maj.diff || { restaurer; echo "ERREUR patch, ancienne version remise"; exit 1; }
+H=$(sha256sum $F | cut -c1-16 | tr '\n' ' ')
+[ "$H" = "f8f9f04ebe80e8b9 0964016e41d7bc38 4a98a1899e27c412 63e4fe5437704951 795c345ae8be6fa3 ad00fa2b97f27716 " ] || { restaurer; echo "ERREUR resultat inattendu, ancienne version remise"; exit 1; }
+chown "$OWNER":"$OWNER" $F
+if ! sudo -u "$OWNER" -H npm run build >/tmp/netpass-build.log 2>&1; then restaurer; echo "ERREUR build, ancienne version remise :"; tail -n 15 /tmp/netpass-build.log; exit 1; fi
+chown -R "$OWNER":"$OWNER" dist
+systemctl restart netpass
+C=000; for i in $(seq 1 30); do sleep 2; C=$(curl -s -o /dev/null -w "%{http_code}" https://netpass01.com/); [ "$C" = "200" ] && break; done
+if ! systemctl is-active --quiet netpass || [ "$C" != "200" ]; then systemctl stop netpass; restaurer; systemctl start netpass; sleep 5; echo "ERREUR au demarrage, ancienne version remise :"; journalctl -u netpass -n 15 --no-pager | cut -c1-160; exit 1; fi
+rm -rf /tmp/nppf
+echo "=== RESULTAT ==="; echo "prix-sur-c OK (demarre en $((i*2)) s)"; systemctl is-active netpass; echo "page $C / gardien DNS : $(systemctl is-active netpass-dns-geny.timer)"
+journalctl -u netpass --since "-2 min" --no-pager | grep -ci "error" | sed "s/^/erreurs au journal : /"; echo "=== FIN ==="
