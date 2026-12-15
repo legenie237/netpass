@@ -7,6 +7,7 @@ import { downloadPdf } from '../components/downloadPdf';
 import { csvDate } from '../components/downloadCsv';
 import { Alert, Card, Chip, Icon, Segments, Sheet, Spinner } from './ui';
 import { MonArgentResume } from './MonArgentResume';
+import { Comptoir, RechercheReseau } from './Comptoir';
 
 type Periode = 'today' | 'd7' | 'd30';
 type Jours = 7 | 30 | 90;
@@ -91,7 +92,7 @@ export function AdminAccueil({ go }: { go: (tab: string) => void }) {
   return (
     <div className="flex flex-col gap-4">
       {/* Tout Netpass */}
-      <div className="rounded-3xl bg-[#0f766e] text-white p-5 flex flex-col gap-4">
+      <div className="np-banniere rounded-3xl bg-gradient-to-br from-[#14b8a6] via-[#0f766e] to-[#134e4a] text-white p-5 flex flex-col gap-4 shadow-lg shadow-teal-900/20">
         <div className="flex items-center justify-between text-[14px] text-teal-100">
           <span>{titre}</span>
           <span>Tout Netpass</span>
@@ -135,23 +136,33 @@ export function AdminAccueil({ go }: { go: (tab: string) => void }) {
         ]}
       />
       {err ? <Alert>{err}</Alert> : null}
-      <MonArgentResume role="admin" go={go} />
-
-      {/* À surveiller */}
-      {dettes && stats && (retraits || enPause.length || endormis.length) ? (
-        <Card className="px-4 py-3">
-          <h2 className="m-0 pb-1 text-[16px] font-bold">À surveiller</h2>
-          {retraits ? (
-            <Ligne tone="amber" titre={`${retraits} retrait${retraits > 1 ? 's' : ''} en attente`} texte={`${fcfa(retraitsMontant)} dus par des vendeurs à leurs distributeurs`} />
-          ) : null}
-          {enPause.length ? (
-            <Ligne tone="red" titre={`${enPause.length} vendeur${enPause.length > 1 ? 's' : ''} en pause`} texte={enPause.map((d) => d.name).join(', ')} />
-          ) : null}
-          {endormis.length ? (
-            <Ligne tone="gray" titre={`${endormis.length} vendeur${endormis.length > 1 ? 's' : ''} sans vente depuis 7 jours`} texte={endormis.slice(0, 4).map((v) => v.name).join(', ') + (endormis.length > 4 ? '…' : '')} />
-          ) : null}
-        </Card>
+      {/* À faire (15/12) : ce qui demande une action, en premier */}
+      {dettes && stats ? (
+        retraits || enPause.length || endormis.length ? (
+          <Card className="px-4 py-3 border-amber-200">
+            <h2 className="m-0 pb-1 text-[16px] font-bold">À faire</h2>
+            {retraits ? (
+              <Ligne tone="amber" titre={`${retraits} retrait${retraits > 1 ? 's' : ''} en attente`} texte={`${fcfa(retraitsMontant)} dus par des vendeurs à leurs distributeurs`} action="Voir" onAction={() => go('compte:argent')} />
+            ) : null}
+            {enPause.length ? (
+              <Ligne tone="red" titre={`${enPause.length} vendeur${enPause.length > 1 ? 's' : ''} en pause`} texte={enPause.map((d) => d.name).join(', ')} action="Voir" onAction={() => go('reseau')} />
+            ) : null}
+            {endormis.length ? (
+              <Ligne tone="gray" titre={`${endormis.length} vendeur${endormis.length > 1 ? 's' : ''} sans vente depuis 7 jours`} texte={endormis.slice(0, 4).map((v) => v.name).join(', ') + (endormis.length > 4 ? '…' : '')} action="Voir" onAction={() => go('reseau')} />
+            ) : null}
+          </Card>
+        ) : (
+          <Card className="px-4 py-3 flex items-center gap-3">
+            <span className="w-9 h-9 rounded-full bg-green-100 text-green-700 inline-flex items-center justify-center shrink-0">
+              <Icon name="check" size={20} />
+            </span>
+            <span className="text-[14px] font-semibold">Rien à faire pour le moment. Tout va bien.</span>
+          </Card>
+        )
       ) : null}
+      <RechercheReseau go={go} texte="Chercher un revendeur" />
+      <Comptoir go={go} max={3} />
+      <MonArgentResume role="admin" go={go} />
 
       {/* Courbe */}
       {stats ? (
@@ -213,7 +224,11 @@ export function AdminAccueil({ go }: { go: (tab: string) => void }) {
               <button key={v.login} type="button" onClick={() => setVendeur(v)} className="w-full text-left flex flex-col gap-1.5 py-2.5 border-t border-slate-100 first:border-t-0">
                 <span className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-7 h-7 shrink-0 rounded-full bg-slate-100 text-slate-700 text-[13px] font-bold inline-flex items-center justify-center">{i + 1}</span>
+                    {i < 3 && !tous ? (
+                      <span className="w-7 h-7 shrink-0 text-[19px] inline-flex items-center justify-center" aria-label={`${i + 1}e`}>{['🥇', '🥈', '🥉'][i]}</span>
+                    ) : (
+                      <span className="w-7 h-7 shrink-0 rounded-full bg-slate-100 text-slate-700 text-[13px] font-bold inline-flex items-center justify-center">{i + 1}</span>
+                    )}
                     <span className="flex flex-col min-w-0">
                       <span className="truncate text-[14px] font-semibold">{v.name}</span>
                       {!v.enabled ? <span className="text-[11px] font-semibold text-red-700">Suspendu</span> : detteDe(v.login)?.paused ? <span className="text-[11px] font-semibold text-red-700">Ventes en pause</span> : null}
@@ -272,11 +287,6 @@ export function AdminAccueil({ go }: { go: (tab: string) => void }) {
         </Card>
       ) : null}
 
-      <div className="grid grid-cols-3 gap-2.5">
-        <Raccourci icon="cart" label="Vendre" onClick={() => go('vendre')} />
-        <Raccourci icon="plus" label="Ajouter" onClick={() => go('reseau:ajouter')} />
-        <Raccourci icon="list" label="Ventes" onClick={() => go('ventes')} />
-      </div>
 
       <Sheet open={Boolean(vendeur)} onClose={() => setVendeur(null)} title={vendeur?.name || ''}>
         {vendeur ? (
@@ -287,15 +297,20 @@ export function AdminAccueil({ go }: { go: (tab: string) => void }) {
   );
 }
 
-function Ligne({ tone, titre, texte }: { tone: 'amber' | 'red' | 'gray'; titre: string; texte: string }) {
+function Ligne({ tone, titre, texte, action, onAction }: { tone: 'amber' | 'red' | 'gray'; titre: string; texte: string; action?: string; onAction?: () => void }) {
   const dot = { amber: 'bg-amber-500', red: 'bg-red-500', gray: 'bg-slate-400' }[tone];
   return (
     <div className="flex gap-3 py-2.5 border-t border-slate-100 first:border-t-0">
       <span className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${dot}`} />
-      <span className="flex flex-col min-w-0">
+      <span className="flex flex-col min-w-0 flex-1">
         <b className="text-[14px]">{titre}</b>
         <span className="text-[13px] text-slate-600">{texte}</span>
       </span>
+      {action && onAction ? (
+        <button type="button" onClick={onAction} className="self-center h-9 px-3.5 rounded-full bg-teal-50 border border-teal-200 text-[13px] font-semibold text-[#0f766e] shrink-0">
+          {action}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -405,13 +420,3 @@ function Case({ label, valeur }: { label: string; valeur: string }) {
   );
 }
 
-function Raccourci({ icon, label, onClick }: { icon: 'cart' | 'plus' | 'list'; label: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="bg-white border border-slate-200 rounded-2xl min-h-20 flex flex-col items-center justify-center gap-1.5 font-semibold text-[13px] text-slate-900">
-      <span className="w-9 h-9 rounded-xl bg-teal-100 text-[#0f766e] inline-flex items-center justify-center">
-        <Icon name={icon} size={20} />
-      </span>
-      {label}
-    </button>
-  );
-}

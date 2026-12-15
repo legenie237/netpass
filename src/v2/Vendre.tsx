@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PortalMe } from '../types';
 import { api, ApiError, copier, duree, fcfa, lienWhatsApp, octets } from './api';
 import { Alert, Button, Card, Field, Icon, Segments, Spinner, inputCls } from './ui';
+import { derniersNumeros, joliNumero, retenirNumero } from './Comptoir';
 
 interface Plan {
   id: string;
@@ -37,7 +38,7 @@ const norm9 = (v: string) => {
   return /^6\d{8}$/.test(d) ? d : '';
 };
 
-export function Vendre({ me, onPhonesSaved, recharger = false }: { me: PortalMe; onPhonesSaved: () => void; recharger?: boolean }) {
+export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' }: { me: PortalMe; onPhonesSaved: () => void; recharger?: boolean; planInitial?: string }) {
   const [mode, setMode] = useState<Mode>(recharger ? 'recharge' : 'nouveau');
   const [code, setCode] = useState('');
   const [lookup, setLookup] = useState<Lookup | null>(null);
@@ -45,7 +46,10 @@ export function Vendre({ me, onPhonesSaved, recharger = false }: { me: PortalMe;
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [ops, setOps] = useState<Operator[]>([]);
   const [err, setErr] = useState('');
-  const [planId, setPlanId] = useState('');
+  const [planId, setPlanId] = useState(planInitial);
+  // Forfait choisi depuis l'accueil : la liste reste repliée, on va droit au paiement
+  const [replie, setReplie] = useState(Boolean(planInitial) && !recharger);
+  const [recents] = useState<string[]>(() => derniersNumeros());
   const [tel, setTel] = useState('');
   const [op, setOp] = useState<'mtn' | 'orange' | ''>('');
   const [busy, setBusy] = useState(false);
@@ -64,7 +68,10 @@ export function Vendre({ me, onPhonesSaved, recharger = false }: { me: PortalMe;
       const list: Plan[] = (c.plans || []).filter((p: Plan) => !p.free || p.price_fcfa === 0);
       setPlans(list);
       setOps(c.operators || []);
-      if (!planId && list.length) setPlanId(list.find((p) => !p.free)?.id || list[0].id);
+      if (list.length && (!planId || !list.some((p) => p.id === planId))) {
+        setPlanId(list.find((p) => !p.free)?.id || list[0].id);
+        setReplie(false);
+      }
     } catch (e: any) {
       setErr(e.message);
       setPlans([]);
@@ -146,6 +153,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false }: { me: PortalMe;
       const topup = mode === 'recharge' ? code.trim().replace(/^geny-/i, 'GENY-') : undefined;
       const o = await api<any>('/api/shop/orders', { body: { plan_id: plan.id, mode: 'direct', customer: { phone: n, operator: op || undefined }, ...(topup ? { topup_code: topup } : {}) } });
       setOrder(o);
+      if (!isReseller && n) retenirNumero(n);
       if (o.status === 'succeeded' && o.code) setEtape('fini');
       else if (o.payment?.requires_otp) setEtape('otp');
       else {
@@ -309,7 +317,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false }: { me: PortalMe;
       <>
       <section className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between">
-          <h2 className="m-0 text-[15px] font-semibold text-slate-700">{mode === 'recharge' ? '1. Choisissez la recharge' : '1. Choisissez le forfait'}</h2>
+          <h2 className="m-0 text-[15px] font-semibold text-slate-700">{mode === 'recharge' ? '1. Choisissez la recharge' : replie ? '1. Forfait choisi' : '1. Choisissez le forfait'}</h2>
           <button type="button" onClick={() => charger(true)} className="min-h-10 px-2 text-[13px] font-semibold text-[#0f766e] inline-flex items-center gap-1">
             <Icon name="refresh" size={16} /> Actualiser
           </button>
@@ -317,6 +325,18 @@ export function Vendre({ me, onPhonesSaved, recharger = false }: { me: PortalMe;
         {plans === null ? (
           <div className="py-8 flex justify-center">
             <Spinner />
+          </div>
+        ) : replie && plan && mode === 'nouveau' ? (
+          <div className="flex items-center justify-between gap-3 px-4 py-3.5 min-h-16 rounded-2xl bg-white border-2 border-[#0f766e]">
+            <span className="flex flex-col gap-0.5 min-w-0">
+              <b className="text-[16px] text-slate-900">{plan.name}</b>
+              <span className="text-[13px] text-slate-600">
+                {octets(plan.quota_bytes)} · {duree(plan.duration_value, plan.duration_unit)} · <b className="text-[#0f766e]">{fcfa(plan.price_fcfa)}</b>
+              </span>
+            </span>
+            <button type="button" onClick={() => setReplie(false)} className="min-h-10 px-3 rounded-xl border border-slate-300 text-[13px] font-semibold text-slate-700 shrink-0">
+              Changer
+            </button>
           </div>
         ) : plans.length === 0 ? (
           <Alert tone="amber">{err || 'Aucun forfait disponible pour le moment.'}</Alert>
@@ -373,6 +393,15 @@ export function Vendre({ me, onPhonesSaved, recharger = false }: { me: PortalMe;
             ) : (
               <Field label="3. Numéro qui paie">
                 <input className={inputCls} type="tel" inputMode="numeric" autoComplete="tel" placeholder="6XX XX XX XX" value={tel} onChange={(e) => setTel(e.target.value)} />
+                {recents.length ? (
+                  <span className="flex flex-wrap gap-1.5 pt-2" aria-label="Derniers numéros">
+                    {recents.map((n) => (
+                      <button key={n} type="button" onClick={() => setTel(n)} aria-pressed={norm9(tel) === n} className={`h-9 px-3 rounded-full text-[13px] font-semibold ${norm9(tel) === n ? 'bg-[#0f766e] text-white' : 'bg-white border border-slate-300 text-slate-700'}`}>
+                        {joliNumero(n)}
+                      </button>
+                    ))}
+                  </span>
+                ) : null}
               </Field>
             )}
           </section>

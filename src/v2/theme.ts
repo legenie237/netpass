@@ -7,10 +7,13 @@ const CLE = 'np_theme';
 export function lireTheme(): Theme {
   try {
     const v = localStorage.getItem(CLE);
-    return v === 'sombre' || v === 'auto' ? v : 'clair';
+    if (v === 'clair' || v === 'sombre' || v === 'auto') return v;
   } catch {
-    return 'clair';
+    // sans importance
   }
+  // 15/12 (Netpass C) : sombre par défaut dans l'espace connecté ; la page client publique reste claire.
+  // Un choix déjà fait sur le téléphone est toujours gardé.
+  return typeof document !== 'undefined' && document.documentElement.dataset.npEspace === '1' ? 'sombre' : 'clair';
 }
 
 export function estSombre(t: Theme = lireTheme()): boolean {
@@ -41,4 +44,11 @@ export function demarrerTheme() {
   window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
     if (lireTheme() === 'auto') appliquerTheme();
   });
+}
+
+/** L'espace connecté (vendeur, revendeur, admin) est ouvert : le thème sombre par défaut s'applique */
+export function entrerEspace(dedans: boolean) {
+  if (dedans) document.documentElement.dataset.npEspace = '1';
+  else delete document.documentElement.dataset.npEspace;
+  appliquerTheme();
 }
