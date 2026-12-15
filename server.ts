@@ -6499,7 +6499,9 @@ function resolveBotSeller(loginRaw: string, ignoreSwitch = false): { seller?: Bo
 function resellerBotBounds(store: StoreData, r: ResellerRecord, plan: any) {
   const { maxP } = planBounds(plan);
   const min = Math.min(resellerBasePrice(store, r, plan), maxP);
-  // 08/12 : le bot d'un revendeur / distributeur vend au prix fixé par son vendeur (pas de gain dans Netpass)
+  // 15/12 : un DISTRIBUTEUR fixe ses prix bot (jamais sous le prix fixé par son vendeur) ; l'écart est son gain, à retirer dans « Argent ».
+  // Un revendeur simple (règle du 08/12 : pas de gains dans Netpass) vend au prix fixé par son vendeur.
+  if (r.promoted) return { min, max: maxP, def: min };
   return { min, max: min, def: min };
 }
 function botPlanPrice(store: StoreData, s: BotSeller, plan: any): number {
@@ -6670,7 +6672,8 @@ async function botCreateOrder(s: BotSeller, plan: any, price: number, phone9: st
     wa_id: waId,
     ...(lineKey ? { wa_line: lineKey } : {}),
     ...(s.ctx.tenant ? { tenant: s.ctx.tenant } : {}),
-    ...(reseller ? { reseller_share: 0 } : {}),
+    // 15/12 : vente bot d'un distributeur au-dessus de son prix = son gain ; revendeur simple = 0 (règle du 08/12)
+    ...(reseller ? { reseller_share: reseller.promoted ? Math.max(0, price - resellerBasePrice(store, reseller, plan)) : 0 } : {}),
     ...uplineFields(store, reseller, plan, price, true),
   };
   saveStore(store, true);
@@ -8135,7 +8138,8 @@ app.get('/api/v1/bot/me', requireAuth, async (req, res) => {
     code: `NP-${session.login}`,
     link: botLinkFor(session.login),
     enabled: settings.enabled,
-    can_set_prices: session.role !== 'reseller',
+    can_set_prices: session.role !== 'reseller' || Boolean(store.resellers[session.login]?.promoted),
+    prices_note: session.role === 'reseller' && store.resellers[session.login]?.promoted ? 'reseller' : undefined,
     status: r.seller ? 'ready' : r.reason,
     stats: { sales: ok.length, revenue: ok.reduce((t, o) => t + (Number(o.customer_price) || 0), 0), attempts: mine.length },
     plans: [],
