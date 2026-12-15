@@ -1,0 +1,23 @@
+bash <<'NETPASS_FIN'
+cd /opt/netpass/app || { echo "ERREUR : dossier introuvable"; exit 1; }
+if [ -f src/v2/Comptoir.tsx ]; then echo "DEJA INSTALLE : rien a faire."; exit 0; fi
+cat /tmp/npc/m1.b64 /tmp/npc/m2.b64 | tr -d '\n\r ' | base64 -d > /tmp/npc/maj.xz 2>/dev/null
+[ "$(sha256sum /tmp/npc/maj.xz | cut -c1-16)" = "f19da4f7d6e222f3" ] || { echo "ERREUR : copie abimee, recollez les morceaux. Rien n'a change."; exit 1; }
+xz -dc /tmp/npc/maj.xz > /tmp/npc/maj.diff || { echo "ERREUR xz. Rien n'a change."; exit 1; }
+patch -p1 --dry-run -s < /tmp/npc/maj.diff >/tmp/npc/dry.log 2>&1 || { echo "ERREUR : les ecrans ne sont pas ceux attendus. Rien n'a change."; head -5 /tmp/npc/dry.log; exit 1; }
+OWNER=$(stat -c %U package.json)
+SAUV=/root/netpass-avant-netpass-c
+rm -rf /root/netpass-avant-netpass-c; mkdir -p "$SAUV"; cp src/v2/Accueil.tsx src/v2/AdminAccueil.tsx src/v2/Compte.tsx src/v2/Reseau.tsx src/v2/Shell.tsx src/v2/Vendre.tsx src/v2/theme.ts src/v2/theme.css "$SAUV/"; tar czf "$SAUV/dist.tgz" dist
+restaurer() { cp "$SAUV"/*.tsx "$SAUV/theme.ts" "$SAUV/theme.css" src/v2/; rm -f src/v2/Comptoir.tsx src/v2/Guide.tsx; rm -rf ./dist; tar xzf "$SAUV/dist.tgz"; }
+patch -p1 -s --no-backup-if-mismatch < /tmp/npc/maj.diff || { restaurer; echo "ERREUR patch, ancienne version remise"; exit 1; }
+H=$(sha256sum src/v2/Accueil.tsx src/v2/AdminAccueil.tsx src/v2/Compte.tsx src/v2/Reseau.tsx src/v2/Shell.tsx src/v2/Vendre.tsx src/v2/theme.ts src/v2/theme.css src/v2/Comptoir.tsx src/v2/Guide.tsx | cut -c1-16 | tr '\n' ' ')
+[ "$H" = "6a5ccd5478694d5b 8490f2f0c3813f4a 644ac16282931c31 30e52b85343cb61e b42bafbcc0d73ac8 3cb0bacee416ae37 6a52bcf11a462381 acf73cc253e3084d d55c7da1b0af1dd3 5add8cc0ff752184 " ] || { restaurer; echo "ERREUR fichiers differents, ancienne version remise"; exit 1; }
+chown "$OWNER":"$OWNER" src/v2/*
+if ! sudo -u "$OWNER" -H npm run build >/tmp/netpass-build.log 2>&1; then restaurer; echo "ERREUR build, ancienne version remise :"; tail -n 15 /tmp/netpass-build.log; exit 1; fi
+chown -R "$OWNER":"$OWNER" dist
+sleep 2
+C=$(curl -s -o /dev/null -w "%{http_code}" https://netpass01.com/)
+if [ "$C" != "200" ]; then restaurer; echo "ERREUR page $C, ancienne version remise"; exit 1; fi
+rm -rf /tmp/npc
+echo "=== RESULTAT ==="; echo "netpass-c OK"; systemctl is-active netpass; echo "page $C"; echo "=== FIN ==="
+NETPASS_FIN

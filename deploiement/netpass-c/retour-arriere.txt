@@ -1,0 +1,8 @@
+bash <<'NETPASS_FIN'
+cd /opt/netpass/app || exit 1
+SAUV=/root/netpass-avant-netpass-c
+[ -d "$SAUV" ] || { echo "ERREUR : pas de sauvegarde"; exit 1; }
+OWNER=$(stat -c %U package.json)
+cp "$SAUV"/*.tsx "$SAUV/theme.ts" "$SAUV/theme.css" src/v2/ && rm -f src/v2/Comptoir.tsx src/v2/Guide.tsx && rm -rf ./dist && tar xzf "$SAUV/dist.tgz" && chown -R "$OWNER":"$OWNER" dist src/v2
+echo "retour OK"; systemctl is-active netpass
+NETPASS_FIN
