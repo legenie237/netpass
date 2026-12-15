@@ -1,0 +1,24 @@
+cd /opt/netpass/app || { echo "ERREUR : dossier introuvable"; exit 1; }
+if grep -q "android2.apk', (_req" server.ts; then echo "DEJA INSTALLE : rien a faire."; exit 0; fi
+tr -d '\n\r ' < /tmp/nppl/p.b64 | base64 -d > /tmp/nppl/maj.xz 2>/dev/null
+[ "$(sha256sum /tmp/nppl/maj.xz | cut -c1-16)" = "27d807595d415865" ] || { echo "ERREUR : copie abimee. Rien n'a change."; exit 1; }
+xz -dc /tmp/nppl/maj.xz > /tmp/nppl/maj.diff || { echo "ERREUR xz. Rien n'a change."; exit 1; }
+patch -p1 --dry-run -s < /tmp/nppl/maj.diff >/tmp/nppl/dry.log 2>&1 || { echo "ERREUR : fichiers pas ceux attendus. Rien n'a change."; head -5 /tmp/nppl/dry.log; exit 1; }
+OWNER=$(stat -c %U package.json)
+SAUV=/root/netpass-avant-liens-appli
+F="server.ts src/components/LoginPage.tsx src/components/SalePage.tsx src/types.ts src/v2/Connexion.tsx src/v2/Vendre.tsx src/v2/Ventes.tsx src/v2/api.ts"
+rm -rf "$SAUV"; mkdir -p "$SAUV"; tar czf "$SAUV/fichiers.tgz" $F; tar czf "$SAUV/dist.tgz" dist
+restaurer() { tar xzf "$SAUV/fichiers.tgz"; rm -rf ./dist; tar xzf "$SAUV/dist.tgz"; }
+patch -p1 -s --no-backup-if-mismatch < /tmp/nppl/maj.diff || { restaurer; echo "ERREUR patch, ancienne version remise"; exit 1; }
+H=$(sha256sum $F | cut -c1-16 | tr '\n' ' ')
+[ "$H" = "14feaa13f9db5f21 6c1ab240762a52d5 584804d72c89e3f5 a832b9b1a5bdc56a 645d71d9f7c47d48 989fecbc3980e1d2 f705619408508818 5796239e31dee64f " ] || { restaurer; echo "ERREUR resultat inattendu, ancienne version remise"; exit 1; }
+chown "$OWNER":"$OWNER" $F
+if ! sudo -u "$OWNER" -H npm run build >/tmp/netpass-build.log 2>&1; then restaurer; echo "ERREUR build, ancienne version remise :"; tail -n 15 /tmp/netpass-build.log; exit 1; fi
+chown -R "$OWNER":"$OWNER" dist
+systemctl restart netpass
+C=000; for i in $(seq 1 30); do sleep 2; C=$(curl -s -o /dev/null -w "%{http_code}" https://netpass01.com/); [ "$C" = "200" ] && break; done
+if ! systemctl is-active --quiet netpass || [ "$C" != "200" ]; then systemctl stop netpass; restaurer; systemctl start netpass; sleep 5; echo "ERREUR au demarrage, ancienne version remise :"; journalctl -u netpass -n 15 --no-pager | cut -c1-160; exit 1; fi
+L=$(curl -s -o /dev/null -w "%{http_code}" https://netpass01.com/api/v1/app/linux-amd64.deb)
+rm -rf /tmp/nppl
+echo "=== RESULTAT ==="; echo "liens-appli OK (demarre en $((i*2)) s)"; systemctl is-active netpass; echo "page $C / lien linux $L (302 attendu) / gardien DNS : $(systemctl is-active netpass-dns-geny.timer)"
+journalctl -u netpass --since "-2 min" --no-pager | grep -ci "error" | sed "s/^/erreurs au journal : /"; echo "=== FIN ==="

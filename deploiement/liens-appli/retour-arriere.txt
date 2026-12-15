@@ -1,0 +1,1 @@
+cd /opt/netpass/app && SAUV=/root/netpass-avant-liens-appli && [ -f "$SAUV/fichiers.tgz" ] && tar xzf "$SAUV/fichiers.tgz" && rm -rf ./dist && tar xzf "$SAUV/dist.tgz" && chown -R "$(stat -c %U package.json)":"$(stat -c %U package.json)" server.ts src dist && systemctl restart netpass && sleep 8 && echo "retour OK" && systemctl is-active netpass

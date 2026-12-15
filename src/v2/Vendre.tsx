@@ -1,7 +1,7 @@
 // Vendre un forfait : choisir, numéro, opérateur, payer, puis le code s'affiche
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PortalMe } from '../types';
-import { api, ApiError, copier, duree, fcfa, lienWhatsApp, octets } from './api';
+import { api, ApiError, copier, duree, fcfa, lienWhatsApp, octets, texteApplis } from './api';
 import { Alert, Button, Card, Field, Icon, Segments, Spinner, inputCls } from './ui';
 import { derniersNumeros, joliNumero, retenirNumero } from './Comptoir';
 
@@ -207,7 +207,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
   if (etape === 'fini' && order) {
     const rechargeOk = mode === 'recharge';
     if (rechargeOk && !order.code) order.code = code.trim().replace(/^geny-/i, 'GENY-');
-    const texte = rechargeOk ? `Votre code Netpass ${order.code} a été rechargé (${order.plan_name || plan?.name || ''}).` : `Votre code Netpass (${order.plan_name || plan?.name || ''}) : ${order.code}`;
+    const texte = (rechargeOk ? `Votre code Netpass ${order.code} a été rechargé (${order.plan_name || plan?.name || ''}).` : `Votre code Netpass (${order.plan_name || plan?.name || ''}) : ${order.code}`) + texteApplis();
     return (
       <div className="flex flex-col gap-4">
         <Card className="p-5 flex flex-col gap-3 items-center text-center">

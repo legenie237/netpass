@@ -1579,8 +1579,10 @@ function summarizeOrders(orders: StoredOrder[], nowSec = Math.floor(Date.now() /
 
 const OFFICIAL_ASSETS = {
   apps: {
-    android: { version_name: '1.3.8', version_code: 54, size: 11593286, url: '/api/v1/app/android.apk' },
-    windows: { version_name: '1.3.8', version_code: 41, size: 22691840, url: '/api/v1/app/windows.exe' },
+    // Mise à jour du 15/12 : nouvelles versions (android2, windows2) + Linux.
+    android: { version_name: '2', version_code: 0, size: 0, url: '/api/v1/app/android2.apk' },
+    windows: { version_name: '2', version_code: 0, size: 0, url: '/api/v1/app/windows2.exe' },
+    linux: { version_name: '2', version_code: 0, size: 0, url: '/api/v1/app/linux-amd64.deb' },
   },
   guide: { url: '/api/v1/guide.pdf', size: 2559148 },
   community: [{ title: 'WhatsApp', url: 'https://whatsapp.com/channel/0029VbDHCLBATRSfzRtsWV3D' }],
@@ -1980,6 +1982,15 @@ app.get('/api/v1/app/android.apk', (_req, res) => {
 });
 app.get('/api/v1/app/windows.exe', (_req, res) => {
   res.redirect(302, 'https://genyinter.net/api/v1/app/windows.exe');
+});
+app.get('/api/v1/app/android2.apk', (_req, res) => {
+  res.redirect(302, 'https://genyinter.net/api/v1/app/android2.apk');
+});
+app.get('/api/v1/app/windows2.exe', (_req, res) => {
+  res.redirect(302, 'https://genyinter.net/api/v1/app/windows2.exe');
+});
+app.get('/api/v1/app/linux-amd64.deb', (_req, res) => {
+  res.redirect(302, 'https://genyinter.net/api/v1/app/linux-amd64.deb');
 });
 app.get('/api/v1/guide.pdf', (_req, res) => {
   res.redirect(302, 'https://genyinter.net/api/v1/guide.pdf');
