@@ -43,6 +43,122 @@ test('client creation form has no suggested packages or prices but keeps individ
   assert.match(createForm, /Sessions max/);
 });
 
+test('remote per-client quota changes are persisted even when other account fields are unchanged', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iphone-client-quota-sync-'));
+  const storePath = path.join(dataDir, 'iphone-npv-store.json');
+  const expireDate = '2030-01-01T00:00:00.000Z';
+  fs.writeFileSync(
+    storePath,
+    JSON.stringify({
+      version: 2,
+      panel: {
+        panel_url: 'https://panel.example.test',
+        panel_token: 'panel-token',
+        refund_policy: 'remaining',
+      },
+      templates: {
+        template1: {
+          id: 'template1',
+          name: 'Template one',
+          operator: 'Operator',
+          enabled: true,
+          protocol: { sshHost: '' },
+        },
+      },
+      resellers: {
+        'ordinary-reseller': {
+          login: 'ordinary-reseller',
+          enabled: true,
+          credited_gb: 100,
+          allocated_gb: 5,
+          created_at: 1,
+          updated_at: 1,
+        },
+      },
+      clients: {
+        client1: {
+          id: 'client1',
+          reseller_login: 'ordinary-reseller',
+          template_id: 'template1',
+          template_name: 'Template one',
+          display_name: 'Customer One',
+          public_token: 'a'.repeat(32),
+          remote_id: 'remote-client1',
+          username: 'customer-one',
+          password: 'secret-password',
+          quota_gb: 5,
+          duration_days: 30,
+          max_login: 1,
+          expire_date: expireDate,
+          enabled: true,
+          status: 'active',
+          last_used_bytes: 0,
+          last_online_sessions: 0,
+          last_connection_at: null,
+          ips: [],
+          last_synced_at: 1,
+          created_at: 1,
+          updated_at: 1,
+        },
+      },
+    })
+  );
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as express.Request & { session?: unknown }).session = { login: 'ordinary-reseller', role: 'reseller' };
+    next();
+  });
+  app.use(
+    '/api/iphone',
+    createIphoneNpvModule({
+      dataDir,
+      requireAuth: (_req, _res, next) => next(),
+      listPortalResellers: () => accounts,
+    }).router
+  );
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    assert.equal(String(input), 'https://panel.example.test/api/ssh/accounts');
+    return new Response(
+      JSON.stringify([
+        {
+          id: 'remote-client1',
+          username: 'customer-one',
+          enabled: true,
+          status: 'active',
+          trafficLimitBytes: 10 * 1024 ** 3,
+          trafficUsedBytes: 0,
+          trafficUploadBytes: 0,
+          trafficDownloadBytes: 0,
+          maxLogin: 1,
+          onlineSessions: 0,
+          expireDate,
+          durationDays: 30,
+          lastConnectionAt: null,
+          ips: [],
+        },
+      ]),
+      { status: 200 }
+    );
+  }) as typeof fetch;
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const address = server.address() as AddressInfo;
+  const response = await originalFetch(`http://127.0.0.1:${address.port}/api/iphone/reseller/dashboard`);
+  assert.equal(response.status, 200);
+  const dashboard = await response.json();
+  assert.equal(dashboard.clients[0].quota_gb, 10);
+  const updatedStore = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+  assert.equal(updatedStore.clients.client1.quota_gb, 10);
+});
+
 test('client accounts resolve only to their actual vendor owner', () => {
   assert.equal(getVendorPanelOwnerLogin('vendor-one', accounts), 'vendor-one');
   assert.equal(getVendorPanelOwnerLogin('direct-reseller', accounts), 'vendor-one');
@@ -337,6 +453,7 @@ test('client creation corrects a panel default expiry to the selected number of 
             id: 'remote-client1',
             username: body.username,
             enabled: true,
+            trafficLimitBytes: body.trafficLimitBytes,
             durationDays: 30,
             expireDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
           },
@@ -371,8 +488,10 @@ test('client creation corrects a panel default expiry to the selected number of 
   const payload = await response.json();
   const createRequest = remoteRequests.find((request) => request.url.endsWith('/api/ssh/accounts') && request.method === 'POST');
   const renewRequest = remoteRequests.find((request) => request.url.endsWith('/remote-client1/renew'));
+  assert.equal(createRequest?.body.trafficLimitBytes, 5 * 1024 ** 3);
   assert.equal(createRequest?.body.durationDays, 7);
   assert.equal(renewRequest?.body.addDurationDays, 7);
+  assert.equal(payload.client.quota_gb, 5);
   assert.equal(payload.client.duration_days, 7);
   assert.ok(Math.abs(Date.parse(payload.client.expire_date) - Date.parse(renewRequest?.body.expireDate)) < 1000);
 });

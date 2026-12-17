@@ -1123,6 +1123,8 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       const nextLastConn = match.lastConnectionAt || client.last_connection_at || null;
       const nextIps = match.ips && match.ips.length ? match.ips : client.ips || [];
       const ipsChanged = JSON.stringify(client.ips || []) !== JSON.stringify(nextIps);
+      const quotaChanged =
+        match.trafficLimitBytes > 0 && client.quota_gb !== roundGb(match.trafficLimitBytes / GB_BYTES);
       if (
         client.last_used_bytes !== match.trafficUsedBytes ||
         client.last_online_sessions !== match.onlineSessions ||
@@ -1131,7 +1133,8 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         client.expire_date !== match.expireDate ||
         client.max_login !== match.maxLogin ||
         (client.last_connection_at || null) !== nextLastConn ||
-        ipsChanged
+        ipsChanged ||
+        quotaChanged
       ) {
         client.last_used_bytes = match.trafficUsedBytes;
         client.last_online_sessions = match.onlineSessions;
