@@ -158,11 +158,53 @@ interface IphoneNpvStore {
   version: number;
   panel: IphonePanelConfig;
   vendor_panels: Record<string, IphoneVendorPanelRecord>;
+  panel_migrations: Record<string, IphonePanelMigrationRecord>;
   templates: Record<string, IphoneNpvTemplate>;
   packages: Record<string, IphonePackagePreset>;
   resellers: Record<string, IphoneResellerAccount>;
   clients: Record<string, IphoneClientRecord>;
   ledger: IphoneLedgerEntry[];
+}
+
+interface IphonePanelMigrationRecord {
+  state: 'creating' | 'retryable' | 'completed';
+  source_panel_key: string;
+  destination_panel_key: string;
+  source_remote_id: string;
+  source_password_fingerprint: string;
+  destination_remote_id?: string;
+  username: string;
+  quota_gb: number;
+  max_login: number;
+  enabled: boolean;
+  expire_date: string | null;
+  updated_at: number;
+}
+
+type PanelMigrationStatus =
+  | 'ready'
+  | 'recoverable'
+  | 'already_migrated'
+  | 'collision'
+  | 'uncertain'
+  | 'password_unavailable'
+  | 'quota_unavailable'
+  | 'expiry_unavailable'
+  | 'expired'
+  | 'other_panel'
+  | 'untracked'
+  | 'ambiguous';
+
+interface PanelMigrationPlanItem {
+  key: string;
+  source: RemoteSshAccount;
+  client: IphoneClientRecord | null;
+  quotaGb: number;
+  maxLogin: number;
+  enabled: boolean;
+  expireDate: string | null;
+  status: PanelMigrationStatus;
+  message: string;
 }
 
 export type PortalAccountKind = 'api_partner' | 'distributor' | 'reseller';
@@ -621,6 +663,7 @@ function createInitialStore(): IphoneNpvStore {
       updated_at: now,
     },
     vendor_panels: {},
+    panel_migrations: {},
     templates: {
       [defaultTemplateId]: {
         id: defaultTemplateId,
@@ -672,10 +715,13 @@ interface RemoteSshAccount {
   enabled: boolean;
   status: string;
   trafficLimitBytes: number;
+  hasTrafficLimit: boolean;
   trafficUsedBytes: number;
   trafficUploadBytes: number;
   trafficDownloadBytes: number;
   maxLogin: number;
+  hasMaxLogin: boolean;
+  hasEnabled: boolean;
   onlineSessions: number;
   expireDate: string | null;
   durationDays: number;
@@ -699,14 +745,17 @@ function normalizeRemoteAccount(raw: any): RemoteSshAccount {
     id: String(raw?.id || ''),
     username: String(raw?.username || ''),
     password: raw?.password !== undefined ? String(raw.password) : undefined,
-    method: raw?.method ? String(raw.method) : 'SSH WS',
+    method: raw?.method ? String(raw.method) : '',
     enabled: Boolean(raw?.enabled),
+    hasEnabled: raw?.enabled !== undefined && raw?.enabled !== null,
     status: String(raw?.status || (raw?.enabled ? 'active' : 'disabled')),
     trafficLimitBytes: Number(raw?.trafficLimitBytes ?? raw?.traffic_limit_bytes ?? 0) || 0,
+    hasTrafficLimit: (raw?.trafficLimitBytes ?? raw?.traffic_limit_bytes) !== undefined && (raw?.trafficLimitBytes ?? raw?.traffic_limit_bytes) !== null,
     trafficUsedBytes: Number(raw?.trafficUsedBytes ?? raw?.traffic_used_bytes ?? 0) || 0,
     trafficUploadBytes: Number(raw?.trafficUploadBytes ?? raw?.traffic_upload_bytes ?? 0) || 0,
     trafficDownloadBytes: Number(raw?.trafficDownloadBytes ?? raw?.traffic_download_bytes ?? 0) || 0,
     maxLogin: Number(raw?.maxLogin ?? raw?.max_login ?? 1) || 1,
+    hasMaxLogin: (raw?.maxLogin ?? raw?.max_login) !== undefined && (raw?.maxLogin ?? raw?.max_login) !== null,
     onlineSessions: Number(raw?.onlineSessions ?? raw?.online_sessions ?? 0) || 0,
     expireDate: raw?.expireDate ?? raw?.expire_date ?? null,
     durationDays: Number(raw?.durationDays ?? raw?.duration_days ?? 0) || 0,
@@ -736,7 +785,20 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
   const cachedJwtTokens = new Map<string, { token: string; fetchedAt: number; panelUrl: string; apiBase: string }>();
   const remoteAccountsCache = new Map<string, { items: RemoteSshAccount[]; latencyMs: number; fetchedAt: number }>();
   const remoteCapabilitiesCache = new Map<string, RemotePanelCapabilities>();
+  const panelMigrationPreviews = new Map<
+    string,
+    {
+      created_at: number;
+      source_panel_key: string;
+      destination_panel_key: string;
+      source_plan_fingerprint: string;
+      eligible_keys: string[];
+    }
+  >();
+  const panelMigrationsInFlight = new Set<string>();
   const panelRequestContext = new AsyncLocalStorage<{ ownerLogin: string; panel: IphonePanelConfig }>();
+  const PANEL_MIGRATION_PREVIEW_TTL_MS = 60 * 60_000;
+  const PANEL_MIGRATION_BATCH_SIZE = 2;
 
   function resolveSafeNpvtPath(storedFile: string): string | null {
     const clean = path.basename(String(storedFile || '').trim());
@@ -794,10 +856,11 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         const init = createInitialStore();
         const now = Math.floor(Date.now() / 1000);
         const hasPackages = parsed.packages && typeof parsed.packages === 'object';
+        const hasPanelMigrations = parsed.panel_migrations && typeof parsed.panel_migrations === 'object' && !Array.isArray(parsed.panel_migrations);
         const vendorPanels: Record<string, IphoneVendorPanelRecord> = {};
         const clients: Record<string, IphoneClientRecord> =
           parsed.clients && typeof parsed.clients === 'object' ? parsed.clients : {};
-        let needsMigrationSave = !hasPackages;
+        let needsMigrationSave = !hasPackages || !hasPanelMigrations;
 
         if (parsed.vendor_panels && typeof parsed.vendor_panels === 'object' && !Array.isArray(parsed.vendor_panels)) {
           for (const [rawLogin, rawRecord] of Object.entries(parsed.vendor_panels)) {
@@ -823,6 +886,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
           version: 2,
           panel: { ...init.panel, ...(parsed.panel || {}) },
           vendor_panels: vendorPanels,
+          panel_migrations: hasPanelMigrations ? parsed.panel_migrations : {},
           templates: parsed.templates && typeof parsed.templates === 'object' ? parsed.templates : init.templates,
           packages: hasPackages ? parsed.packages : createDefaultPackages(now),
           resellers: parsed.resellers && typeof parsed.resellers === 'object' ? parsed.resellers : {},
@@ -1056,6 +1120,230 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     const items = arr.map(normalizeRemoteAccount);
     remoteAccountsCache.set(cacheKey, { items, latencyMs, fetchedAt: Date.now() });
     return items;
+  }
+
+  function getMigrationSourcePanelConfig(): IphonePanelConfig | null {
+    const rawUrl = process.env.IPHONE_MIGRATION_SOURCE_PANEL_URL?.trim() || '';
+    const username = process.env.IPHONE_MIGRATION_SOURCE_PANEL_USERNAME?.trim() || '';
+    const password = process.env.IPHONE_MIGRATION_SOURCE_PANEL_PASSWORD?.trim() || '';
+    const token = process.env.IPHONE_MIGRATION_SOURCE_PANEL_TOKEN?.trim() || '';
+    if (!rawUrl && !username && !password && !token) return null;
+    if (!rawUrl || (!token && (!username || !password))) {
+      throw new Error('La configuration serveur du panel source est incomplète.');
+    }
+
+    const rawParsedUrl = new URL(rawUrl);
+    if (rawParsedUrl.username || rawParsedUrl.password || rawParsedUrl.protocol !== 'https:') {
+      throw new Error('Le panel source doit utiliser une URL HTTPS sans identifiants intégrés.');
+    }
+    const panelUrl = normalizeAndValidatePanelUrl(rawUrl);
+    return {
+      panel_url: panelUrl,
+      panel_username: username,
+      panel_password: password,
+      panel_token: token,
+      default_panel_method: 'SSH WS',
+      refund_policy: 'none',
+      updated_at: 0,
+    };
+  }
+
+  function getMigrationDestinationPanelConfig(st: IphoneNpvStore): IphonePanelConfig {
+    const cfg = getEffectivePanelConfig(st);
+    if (!cfg.configured) throw new Error('Le panel destination n’est pas configuré.');
+    const panelUrl = normalizeAndValidatePanelUrl(cfg.url);
+    const parsedUrl = new URL(panelUrl);
+    if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
+      throw new Error('Le panel destination doit utiliser une URL HTTPS sans identifiants intégrés.');
+    }
+    return {
+      panel_url: panelUrl,
+      panel_username: cfg.username,
+      panel_password: cfg.password,
+      panel_token: cfg.token,
+      default_panel_method: cfg.defaultMethod,
+      refund_policy: st.panel.refund_policy || 'remaining',
+      updated_at: st.panel.updated_at,
+    };
+  }
+
+  function panelConfigKey(panel: IphonePanelConfig): string {
+    return getPanelIsolationKey({
+      panel_url: panel.panel_url,
+      panel_username: panel.panel_username,
+      panel_password: panel.panel_password,
+      panel_token: panel.panel_token,
+    });
+  }
+
+  function getMigrationPasswordFingerprint(panel: IphonePanelConfig, password: string): string {
+    const serverSecret = panel.panel_password || panel.panel_token;
+    return crypto.createHmac('sha256', serverSecret).update(password).digest('hex');
+  }
+
+  function migrationKey(sourcePanelKey: string, remote: RemoteSshAccount): string {
+    return crypto
+      .createHash('sha256')
+      .update(`${sourcePanelKey}\n${remote.id || remote.username.toLowerCase()}`)
+      .digest('hex');
+  }
+
+  function migrationPlanFingerprint(panel: IphonePanelConfig, plan: PanelMigrationPlanItem[]): string {
+    const snapshot = plan.map((item) => ({
+      id: item.source.id,
+      username: item.source.username.toLowerCase(),
+      password: item.source.password ? getMigrationPasswordFingerprint(panel, item.source.password) : '',
+      method: item.source.method,
+      remark: item.source.remark,
+      quota_gb: item.quotaGb,
+      max_login: item.maxLogin,
+      enabled: item.enabled,
+      expire_date: item.expireDate,
+      reseller_login: item.client?.reseller_login || '',
+      display_name: item.client?.display_name || '',
+    }));
+    return crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  }
+
+  function isSameMigrationAccount(left: RemoteSshAccount, right: RemoteSshAccount): boolean {
+    if (
+      left.trafficLimitBytes <= 0 ||
+      !right.hasTrafficLimit ||
+      !right.hasMaxLogin ||
+      !right.hasEnabled ||
+      right.trafficLimitBytes !== left.trafficLimitBytes
+    ) return false;
+    if (!left.expireDate || !right.expireDate) return false;
+    const leftExpiry = Date.parse(left.expireDate);
+    const rightExpiry = Date.parse(right.expireDate);
+    return (
+      Number.isFinite(leftExpiry) &&
+      Number.isFinite(rightExpiry) &&
+      Math.abs(leftExpiry - rightExpiry) <= 60_000 &&
+      left.maxLogin === right.maxLogin &&
+      left.enabled === right.enabled
+    );
+  }
+
+  function buildPanelMigrationPlan(
+    st: IphoneNpvStore,
+    sourcePanel: IphonePanelConfig,
+    destinationPanel: IphonePanelConfig,
+    sourceAccounts: RemoteSshAccount[],
+    destinationAccounts: RemoteSshAccount[]
+  ): PanelMigrationPlanItem[] {
+    const sourcePanelKey = panelConfigKey(sourcePanel);
+    const destinationPanelKey = panelConfigKey(destinationPanel);
+    const managedClients = Object.values(st.clients);
+    const sourceUsernameCounts = new Map<string, number>();
+    for (const account of sourceAccounts) {
+      const username = account.username.toLowerCase();
+      sourceUsernameCounts.set(username, (sourceUsernameCounts.get(username) || 0) + 1);
+    }
+    const destinationByUsername = new Map<string, RemoteSshAccount[]>();
+    for (const account of destinationAccounts) {
+      const username = account.username.toLowerCase();
+      destinationByUsername.set(username, [...(destinationByUsername.get(username) || []), account]);
+    }
+
+    return sourceAccounts.map((source) => {
+      const matchingById = source.id ? managedClients.filter((client) => client.remote_id === source.id) : [];
+      const matchingClients =
+        matchingById.length > 0
+          ? matchingById
+          : managedClients.filter((client) => client.username.toLowerCase() === source.username.toLowerCase());
+      const matchedClient = matchingClients.length === 1 ? matchingClients[0] : null;
+      const client = matchedClient && !sanitizeLogin(matchedClient.panel_owner_login) ? matchedClient : null;
+      const key = migrationKey(sourcePanelKey, source);
+      const storedMigration = st.panel_migrations[key];
+      const quotaGb = source.trafficLimitBytes > 0 ? roundGb(source.trafficLimitBytes / GB_BYTES) : client?.quota_gb || 0;
+      const maxLogin = source.hasMaxLogin ? source.maxLogin : client?.max_login || source.maxLogin;
+      const enabled = source.hasEnabled ? source.enabled : client?.enabled ?? source.enabled;
+      const expireDate = source.expireDate || client?.expire_date || null;
+      const candidates = destinationByUsername.get(source.username.toLowerCase()) || [];
+
+      let status: PanelMigrationStatus = 'ready';
+      let message = 'Prêt à migrer.';
+      if (matchingClients.length > 1) {
+        status = 'ambiguous';
+        message = 'Plusieurs clients Netpass correspondent à ce compte source.';
+      } else if (matchedClient && !client) {
+        status = 'other_panel';
+        message = 'Ce client appartient à un panel vendeur distinct et ne sera pas modifié par cette migration.';
+      } else if (!client) {
+        status = 'untracked';
+        message = 'Compte non suivi par Netpass; ses métadonnées ne peuvent pas être rattachées.';
+      } else if ((sourceUsernameCounts.get(source.username.toLowerCase()) || 0) > 1) {
+        status = 'ambiguous';
+        message = 'Le panel source contient plusieurs comptes portant ce nom.';
+      } else if (storedMigration?.state === 'completed') {
+        const target = candidates.find((candidate) => candidate.id === storedMigration.destination_remote_id);
+        status = target ? 'already_migrated' : 'collision';
+        message = target ? 'Déjà migré; aucune action supplémentaire.' : 'La migration précédente est terminée, mais le compte destination est introuvable.';
+      } else if (storedMigration?.state === 'creating' && candidates.length === 1) {
+        const target = candidates[0];
+        const unchangedSourcePassword =
+          Boolean(source.password) &&
+          storedMigration.source_password_fingerprint === getMigrationPasswordFingerprint(sourcePanel, source.password || '');
+        if (
+          storedMigration.source_panel_key === sourcePanelKey &&
+          storedMigration.destination_panel_key === destinationPanelKey &&
+          storedMigration.username.toLowerCase() === source.username.toLowerCase() &&
+          unchangedSourcePassword &&
+          isSameMigrationAccount(
+            {
+              ...source,
+              trafficLimitBytes: Math.round(storedMigration.quota_gb * GB_BYTES),
+              maxLogin: storedMigration.max_login,
+              enabled: storedMigration.enabled,
+              expireDate: storedMigration.expire_date,
+            },
+            target
+          )
+        ) {
+          status = 'recoverable';
+          message = 'Création précédente détectée; la reprise va rattacher le compte existant sans doublon.';
+        } else {
+          status = 'collision';
+          message = 'Un compte destination du même nom existe et ne correspond pas à une création interrompue.';
+        }
+      } else if (storedMigration?.state === 'creating') {
+        status = 'uncertain';
+        message = 'Résultat précédent incertain; vérifiez le panel destination avant toute nouvelle tentative.';
+      } else if (candidates.length > 0) {
+        status = 'collision';
+        message = 'Un compte destination portant ce nom existe déjà.';
+      } else if (!source.id || !source.username) {
+        status = 'ambiguous';
+        message = 'Le panel source ne fournit pas d’identifiant ou de nom de compte exploitable.';
+      } else if (!Number.isFinite(quotaGb) || quotaGb <= 0) {
+        status = 'quota_unavailable';
+        message = 'Le quota individuel source est absent; migration bloquée pour éviter de modifier le plafond.';
+      } else if (!expireDate || !Number.isFinite(Date.parse(expireDate))) {
+        status = 'expiry_unavailable';
+        message = 'La date d’expiration source est absente ou invalide.';
+      } else if (Date.parse(expireDate) <= Date.now()) {
+        status = 'expired';
+        message = 'Compte déjà expiré; il doit être traité manuellement.';
+      } else if (!source.password) {
+        status = 'password_unavailable';
+        message = 'Le panel source ne renvoie pas le mot de passe; aucun mot de passe ne sera généré.';
+      }
+
+      return { key, source, client, quotaGb, maxLogin, enabled, expireDate, status, message };
+    }).sort((left, right) => left.key.localeCompare(right.key));
+  }
+
+  async function fetchMigrationPanelAccounts(
+    st: IphoneNpvStore,
+    panel: IphonePanelConfig,
+    label: string
+  ): Promise<RemoteSshAccount[]> {
+    return panelRequestContext.run({ ownerLogin: `panel-migration-${label}`, panel }, async () => {
+      const raw = await panelRequest<any>(st, 'GET', '/api/ssh/accounts');
+      const items = Array.isArray(raw) ? raw : Array.isArray(raw?.accounts) ? raw.accounts : Array.isArray(raw?.data) ? raw.data : [];
+      return items.map(normalizeRemoteAccount);
+    });
   }
 
   async function fetchPanelCapabilities(st: IphoneNpvStore, force = false): Promise<RemotePanelCapabilities | null> {
@@ -1710,6 +1998,299 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
       });
     } catch (err: any) {
       return res.status(502).json({ error: err?.message || 'Échec de connexion au panel externe.' });
+    }
+  });
+
+  router.get('/admin/panel/migration/preview', deps.requireAuth, requireSuperAdmin, async (_req, res) => {
+    const st = loadStore();
+    try {
+      const sourcePanel = getMigrationSourcePanelConfig();
+      if (!sourcePanel) {
+        return res.status(503).json({
+          error: 'Panel source non configuré côté serveur. Définissez IPHONE_MIGRATION_SOURCE_PANEL_URL et les identifiants source dans l’environnement serveur.',
+        });
+      }
+      const destinationPanel = getMigrationDestinationPanelConfig(st);
+      if (new URL(sourcePanel.panel_url).origin === new URL(destinationPanel.panel_url).origin) {
+        return res.status(400).json({ error: 'Les panels source et destination doivent être deux serveurs distincts.' });
+      }
+
+      const [sourceAccounts, destinationAccounts] = await Promise.all([
+        fetchMigrationPanelAccounts(st, sourcePanel, 'source'),
+        fetchMigrationPanelAccounts(st, destinationPanel, 'destination'),
+      ]);
+      const items = buildPanelMigrationPlan(st, sourcePanel, destinationPanel, sourceAccounts, destinationAccounts);
+      const now = Date.now();
+      for (const [id, preview] of panelMigrationPreviews) {
+        if (now - preview.created_at > PANEL_MIGRATION_PREVIEW_TTL_MS) panelMigrationPreviews.delete(id);
+      }
+      const previewId = crypto.randomBytes(24).toString('hex');
+      panelMigrationPreviews.set(previewId, {
+        created_at: now,
+        source_panel_key: panelConfigKey(sourcePanel),
+        destination_panel_key: panelConfigKey(destinationPanel),
+        source_plan_fingerprint: migrationPlanFingerprint(sourcePanel, items),
+        eligible_keys: items.filter((item) => item.status === 'ready' || item.status === 'recoverable').map((item) => item.key),
+      });
+
+      const statusCounts = items.reduce<Record<string, number>>((counts, item) => {
+        counts[item.status] = (counts[item.status] || 0) + 1;
+        return counts;
+      }, {});
+      return res.json({
+        preview_id: previewId,
+        source_panel: new URL(sourcePanel.panel_url).origin,
+        destination_panel: new URL(destinationPanel.panel_url).origin,
+        source_accounts: sourceAccounts.length,
+        destination_accounts: destinationAccounts.length,
+        status_counts: statusCounts,
+        usage_warning: 'Les compteurs de consommation ne sont pas importés par l’API utilisée; le quota total et la date d’expiration sont conservés.',
+        items: items.map((item) => ({
+          id: item.source.id,
+          username: item.source.username,
+          display_name: item.client?.display_name || '',
+          quota_gb: item.quotaGb,
+          expire_date: item.expireDate,
+          status: item.status,
+          message: item.message,
+        })),
+      });
+    } catch {
+      return res.status(502).json({ error: 'Impossible de lire les deux panels. Vérifiez leur configuration et la compatibilité de leur API SSH.' });
+    }
+  });
+
+  router.post('/admin/panel/migration/run', deps.requireAuth, requireSuperAdmin, async (req, res) => {
+    const previewId = String(req.body?.preview_id || '');
+    const preview = panelMigrationPreviews.get(previewId);
+    if (!/^[a-f0-9]{48}$/.test(previewId) || !preview || Date.now() - preview.created_at > PANEL_MIGRATION_PREVIEW_TTL_MS) {
+      panelMigrationPreviews.delete(previewId);
+      return res.status(410).json({ error: 'Aperçu absent ou expiré. Relancez la prévisualisation.' });
+    }
+    if (panelMigrationsInFlight.size > 0) {
+      return res.status(409).json({ error: 'Cette migration est déjà en cours.' });
+    }
+
+    panelMigrationsInFlight.add('active');
+    try {
+      const st = loadStore();
+      const sourcePanel = getMigrationSourcePanelConfig();
+      const destinationPanel = getMigrationDestinationPanelConfig(st);
+      if (
+        !sourcePanel ||
+        panelConfigKey(sourcePanel) !== preview.source_panel_key ||
+        panelConfigKey(destinationPanel) !== preview.destination_panel_key
+      ) {
+        return res.status(409).json({ error: 'La configuration des panels a changé. Relancez la prévisualisation.' });
+      }
+      if (new URL(sourcePanel.panel_url).origin === new URL(destinationPanel.panel_url).origin) {
+        return res.status(400).json({ error: 'Les panels source et destination doivent être deux serveurs distincts.' });
+      }
+
+      const [sourceAccounts, initialDestinationAccounts] = await Promise.all([
+        fetchMigrationPanelAccounts(st, sourcePanel, 'source'),
+        fetchMigrationPanelAccounts(st, destinationPanel, 'destination'),
+      ]);
+      let destinationAccounts = initialDestinationAccounts;
+      const plan = buildPanelMigrationPlan(st, sourcePanel, destinationPanel, sourceAccounts, destinationAccounts);
+      if (migrationPlanFingerprint(sourcePanel, plan) !== preview.source_plan_fingerprint) {
+        return res.status(409).json({ error: 'Les comptes source ont changé depuis l’aperçu. Relancez la prévisualisation.' });
+      }
+      const results: Array<{ username: string; status: string; message: string }> = [];
+      const sourcePanelKey = panelConfigKey(sourcePanel);
+      const destinationPanelKey = panelConfigKey(destinationPanel);
+      const cursor = String(req.body?.cursor || '');
+      const cursorIndex = cursor ? plan.findIndex((item) => item.key === cursor) : -1;
+      if (cursor && cursorIndex < 0) {
+        return res.status(409).json({ error: 'La liste source a changé depuis le dernier lot. Relancez la prévisualisation.' });
+      }
+      const startIndex = cursor ? cursorIndex + 1 : 0;
+      const batch = plan.slice(startIndex, startIndex + PANEL_MIGRATION_BATCH_SIZE);
+
+      for (const item of batch) {
+        if (!preview.eligible_keys.includes(item.key)) {
+          results.push({
+            username: item.source.username,
+            status: item.status,
+            message: item.message,
+          });
+          continue;
+        }
+        if (item.status === 'already_migrated') {
+          results.push({ username: item.source.username, status: item.status, message: item.message });
+          continue;
+        }
+        if (item.status !== 'ready' && item.status !== 'recoverable') {
+          results.push({ username: item.source.username, status: item.status, message: item.message });
+          continue;
+        }
+        if (!item.client || !item.source.password) {
+          results.push({
+            username: item.source.username,
+            status: 'password_unavailable',
+            message: 'Mot de passe source absent; aucune création n’a été tentée.',
+          });
+          continue;
+        }
+
+        const client = st.clients[item.client.id];
+        if (!client || sanitizeLogin(client.panel_owner_login)) {
+          results.push({ username: item.source.username, status: 'untracked', message: 'Le client Netpass correspondant n’est plus migrable.' });
+          continue;
+        }
+        const targetMatches = destinationAccounts.filter(
+          (account) => account.username.toLowerCase() === item.source.username.toLowerCase()
+        );
+        const storedMigration = st.panel_migrations[item.key];
+        let destinationAccount: RemoteSshAccount | undefined;
+
+        if (item.status === 'recoverable') {
+          destinationAccount = targetMatches[0];
+        } else if (targetMatches.length > 0) {
+          results.push({
+            username: item.source.username,
+            status: 'collision',
+            message: 'Un compte destination du même nom est apparu après l’aperçu; aucun compte n’a été modifié.',
+          });
+          continue;
+        }
+
+        const remainingDays = item.expireDate ? Math.max(1, Math.ceil((Date.parse(item.expireDate) - Date.now()) / 86_400_000)) : 0;
+        if (!destinationAccount) {
+          st.panel_migrations[item.key] = {
+            state: 'creating',
+            source_panel_key: sourcePanelKey,
+            destination_panel_key: destinationPanelKey,
+            source_remote_id: item.source.id,
+            source_password_fingerprint: getMigrationPasswordFingerprint(sourcePanel, item.source.password),
+            username: item.source.username,
+            quota_gb: item.quotaGb,
+            max_login: item.maxLogin,
+            enabled: item.enabled,
+            expire_date: item.expireDate,
+            updated_at: Math.floor(Date.now() / 1000),
+          };
+          saveStore(st);
+          try {
+            await panelRequestContext.run({ ownerLogin: 'panel-migration-destination', panel: destinationPanel }, () =>
+              panelRequest(st, 'POST', '/api/ssh/accounts', {
+                username: item.source.username,
+                password: item.source.password,
+                method: item.source.method || st.templates[client.template_id]?.panel_method || destinationPanel.default_panel_method || 'SSH WS',
+                trafficLimitBytes: Math.round(item.quotaGb * GB_BYTES),
+                maxLogin: item.maxLogin,
+                durationDays: remainingDays,
+                expireDate: item.expireDate,
+                enabled: item.enabled,
+                remark: item.source.remark || `[${client.reseller_login}] ${client.display_name}`,
+              })
+            );
+            destinationAccounts = await fetchMigrationPanelAccounts(st, destinationPanel, 'destination');
+            const refreshedTargets = destinationAccounts.filter(
+              (account) => account.username.toLowerCase() === item.source.username.toLowerCase()
+            );
+            destinationAccount =
+              refreshedTargets.length === 1 && isSameMigrationAccount(
+                {
+                  ...item.source,
+                  trafficLimitBytes: Math.round(item.quotaGb * GB_BYTES),
+                  maxLogin: item.maxLogin,
+                  enabled: item.enabled,
+                  expireDate: item.expireDate,
+                },
+                refreshedTargets[0]
+              )
+                ? refreshedTargets[0]
+                : undefined;
+            if (!destinationAccount) {
+              results.push({
+                username: item.source.username,
+                status: 'verification_failed',
+                message: 'Le panel destination n’a pas confirmé le quota, les sessions et l’expiration attendus. La reprise reste protégée contre les doublons.',
+              });
+              continue;
+            }
+          } catch (error: any) {
+            const migration = st.panel_migrations[item.key];
+            if (error?.status >= 400 && error.status < 500 && migration) {
+              migration.state = 'retryable';
+              migration.updated_at = Math.floor(Date.now() / 1000);
+              saveStore(st);
+            }
+            results.push({
+              username: item.source.username,
+              status: error?.status >= 400 && error.status < 500 ? 'create_rejected' : 'uncertain',
+              message:
+                error?.status >= 400 && error.status < 500
+                  ? 'Le panel destination a refusé la création; vous pouvez corriger puis relancer.'
+                  : 'Résultat de création incertain; vérifiez le panel destination avant toute reprise.',
+            });
+            continue;
+          }
+        }
+
+        if (!destinationAccount?.id) {
+          results.push({
+            username: item.source.username,
+            status: 'verification_failed',
+            message: 'Le panel destination n’a pas fourni d’identifiant distant exploitable.',
+          });
+          continue;
+        }
+
+        const now = Math.floor(Date.now() / 1000);
+        client.remote_id = destinationAccount.id;
+        client.username = destinationAccount.username || item.source.username;
+        client.password = item.source.password;
+        client.quota_gb = item.quotaGb;
+        client.expire_date = destinationAccount.expireDate || item.expireDate;
+        client.max_login = item.maxLogin;
+        client.enabled = destinationAccount.enabled;
+        client.status = destinationAccount.status;
+        client.last_used_bytes = destinationAccount.trafficUsedBytes;
+        client.last_online_sessions = destinationAccount.onlineSessions;
+        client.panel_owner_login = null;
+        client.last_synced_at = now;
+        client.updated_at = now;
+        st.panel_migrations[item.key] = {
+          state: 'completed',
+          source_panel_key: sourcePanelKey,
+          destination_panel_key: destinationPanelKey,
+          source_remote_id: item.source.id,
+          source_password_fingerprint: getMigrationPasswordFingerprint(sourcePanel, item.source.password),
+          destination_remote_id: destinationAccount.id,
+          username: item.source.username,
+          quota_gb: item.quotaGb,
+          max_login: item.maxLogin,
+          enabled: item.enabled,
+          expire_date: item.expireDate,
+          updated_at: now,
+        };
+        saveStore(st);
+        results.push({
+          username: item.source.username,
+          status: storedMigration?.state === 'creating' ? 'recovered' : 'migrated',
+          message: storedMigration?.state === 'creating' ? 'Compte repris sans doublon et rattaché à Netpass.' : 'Compte migré et rattaché à Netpass.',
+        });
+      }
+
+      const migrated = results.filter((result) => result.status === 'migrated' || result.status === 'recovered').length;
+      const failed = results.filter((result) => ['uncertain', 'verification_failed', 'create_rejected'].includes(result.status)).length;
+      const done = startIndex + batch.length >= plan.length;
+      return res.json({
+        ok: failed === 0,
+        migrated,
+        skipped: results.length - migrated - failed,
+        failed,
+        done,
+        next_cursor: done ? null : batch[batch.length - 1]?.key || cursor,
+        usage_warning: 'Les compteurs de consommation ne sont pas importés; les quotas et dates d’expiration sont conservés.',
+        items: results,
+      });
+    } catch {
+      return res.status(502).json({ error: 'Migration interrompue avant confirmation. Relancez un aperçu pour vérifier l’état des comptes.' });
+    } finally {
+      panelMigrationsInFlight.delete('active');
     }
   });
 

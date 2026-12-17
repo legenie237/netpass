@@ -154,6 +154,38 @@ interface AdminOverviewData {
   ledger: IphoneLedgerItem[];
 }
 
+interface PanelMigrationItem {
+  id?: string;
+  username: string;
+  display_name: string;
+  quota_gb: number;
+  expire_date: string | null;
+  status: string;
+  message: string;
+}
+
+interface PanelMigrationPreview {
+  preview_id: string;
+  source_panel: string;
+  destination_panel: string;
+  source_accounts: number;
+  destination_accounts: number;
+  status_counts: Record<string, number>;
+  usage_warning: string;
+  items: PanelMigrationItem[];
+}
+
+interface PanelMigrationRun {
+  ok: boolean;
+  migrated: number;
+  skipped: number;
+  failed: number;
+  done: boolean;
+  next_cursor: string | null;
+  usage_warning: string;
+  items: Array<{ username: string; status: string; message: string }>;
+}
+
 interface Props {
   lang: Lang;
   onNotice?: (text: string, type?: 'ok' | 'err') => void;
@@ -293,6 +325,11 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
   const [savingPanel, setSavingPanel] = useState(false);
   const [testingPanel, setTestingPanel] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [migrationPreview, setMigrationPreview] = useState<PanelMigrationPreview | null>(null);
+  const [migrationResult, setMigrationResult] = useState<PanelMigrationRun | null>(null);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
+  const [loadingMigrationPreview, setLoadingMigrationPreview] = useState(false);
+  const [runningMigration, setRunningMigration] = useState(false);
 
   // Global clients view filters, batch, pack, edit, transfer
   const [clientSearch, setClientSearch] = useState('');
@@ -945,6 +982,94 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
       notify('err', err?.message || t('Échec du test de connexion.', 'Connection test failed.'));
     } finally {
       setTestingPanel(false);
+    }
+  }
+
+  async function handlePreviewPanelMigration() {
+    setLoadingMigrationPreview(true);
+    setMigrationError(null);
+    setMigrationResult(null);
+    try {
+      const res = await fetch('/api/iphone/admin/panel/migration/preview', {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || t('Impossible de prévisualiser la migration.', 'Could not preview migration.'));
+      setMigrationPreview(json as PanelMigrationPreview);
+    } catch (err: any) {
+      setMigrationPreview(null);
+      setMigrationError(err?.message || t('Erreur réseau.', 'Network error.'));
+    } finally {
+      setLoadingMigrationPreview(false);
+    }
+  }
+
+  async function handleRunPanelMigration() {
+    if (!migrationPreview) return;
+    const readyCount = (migrationPreview.status_counts.ready || 0) + (migrationPreview.status_counts.recoverable || 0);
+    if (
+      readyCount === 0 ||
+      !window.confirm(
+        t(
+          `Migrer ${readyCount} compte(s) depuis ${migrationPreview.source_panel} vers ${migrationPreview.destination_panel} ? Les comptes source ne seront pas supprimés.`,
+          `Migrate ${readyCount} account(s) from ${migrationPreview.source_panel} to ${migrationPreview.destination_panel}? Source accounts will not be deleted.`
+        )
+      )
+    ) {
+      return;
+    }
+    setRunningMigration(true);
+    setMigrationError(null);
+    try {
+      let cursor: string | null = null;
+      let aggregate: PanelMigrationRun = {
+        ok: true,
+        migrated: 0,
+        skipped: 0,
+        failed: 0,
+        done: false,
+        next_cursor: null,
+        usage_warning: '',
+        items: [],
+      };
+      do {
+        const res = await fetch('/api/iphone/admin/panel/migration/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ preview_id: migrationPreview.preview_id, ...(cursor ? { cursor } : {}) }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json?.error || t('La migration n’a pas abouti.', 'Migration did not complete.'));
+        aggregate = {
+          ok: aggregate.ok && Boolean(json.ok),
+          migrated: aggregate.migrated + Number(json.migrated || 0),
+          skipped: aggregate.skipped + Number(json.skipped || 0),
+          failed: aggregate.failed + Number(json.failed || 0),
+          done: Boolean(json.done),
+          next_cursor: json.next_cursor || null,
+          usage_warning: json.usage_warning || '',
+          items: [...aggregate.items, ...(Array.isArray(json.items) ? json.items : [])],
+        };
+        setMigrationResult(aggregate);
+        if (!aggregate.done && !aggregate.next_cursor) {
+          throw new Error(t('La reprise de migration a été interrompue sans curseur; relancez un aperçu.', 'Migration stopped without a continuation cursor; preview again.'));
+        }
+        cursor = aggregate.next_cursor;
+      } while (!aggregate.done);
+
+      notify(
+        aggregate.failed > 0 ? 'err' : 'ok',
+        t(
+          `${aggregate.migrated} compte(s) migré(s), ${aggregate.failed} à vérifier.`,
+          `${aggregate.migrated} account(s) migrated, ${aggregate.failed} need review.`
+        )
+      );
+      await fetchOverview(true);
+    } catch (err: any) {
+      setMigrationError(err?.message || t('Erreur réseau pendant la migration.', 'Network error during migration.'));
+    } finally {
+      setRunningMigration(false);
     }
   }
 
@@ -2503,6 +2628,94 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                     <dd className="font-mono tabular-nums">{totals?.orphan_remote_count ?? 0}</dd>
                   </div>
                 </dl>
+              </div>
+
+              <div className="lg:col-span-3 border border-neutral-200 rounded-lg bg-white p-5 space-y-4">
+                <div>
+                  <h3 className="text-sm font-bold text-[#0A0A0A]">{t('Migrer les clients du panel précédent', 'Migrate clients from the previous panel')}</h3>
+                  <p className="text-xs text-neutral-600 mt-1">
+                    {t(
+                      'Le panel destination est celui configuré ci-dessus. Configurez la source dans l’environnement serveur (IPHONE_MIGRATION_SOURCE_PANEL_URL, IPHONE_MIGRATION_SOURCE_PANEL_USERNAME et IPHONE_MIGRATION_SOURCE_PANEL_PASSWORD, ou IPHONE_MIGRATION_SOURCE_PANEL_TOKEN). Ces valeurs ne sont jamais renvoyées au navigateur. L’aperçu ne modifie aucun compte.',
+                      'The destination is the panel configured above. Configure the source in the server environment (IPHONE_MIGRATION_SOURCE_PANEL_URL, IPHONE_MIGRATION_SOURCE_PANEL_USERNAME and IPHONE_MIGRATION_SOURCE_PANEL_PASSWORD, or IPHONE_MIGRATION_SOURCE_PANEL_TOKEN). These values are never sent to the browser. Preview does not modify accounts.'
+                    )}
+                  </p>
+                </div>
+
+                <div className="px-3.5 py-2.5 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-950">
+                  {t(
+                    'Les comptes sources ne sont pas supprimés. Les mots de passe absents de l’API source, les collisions, les comptes non suivis et ceux liés à un panel vendeur distinct sont bloqués. L’aperçu vérifie la lecture; il ne teste pas la création. La destination doit accepter l’API SSH de création, sinon la migration s’arrête compte par compte. Les compteurs de consommation ne sont pas transférables; quota, sessions et expiration sont vérifiés.',
+                    'Source accounts are not deleted. Missing source passwords, collisions, untracked accounts and accounts tied to a separate vendor panel are blocked. Preview checks read access, not account creation. The destination must accept the SSH account creation API; otherwise migration stops per account. Usage counters cannot be transferred; quota, sessions and expiry are verified.'
+                  )}
+                </div>
+
+                {migrationError && (
+                  <div className="px-3.5 py-2.5 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-[#DC2626]">
+                    {migrationError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={loadingMigrationPreview || runningMigration}
+                    onClick={() => void handlePreviewPanelMigration()}
+                    className="h-10 px-4 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-[#0A0A0A] cursor-pointer disabled:opacity-50"
+                  >
+                    {loadingMigrationPreview ? t('Analyse des panels…', 'Checking panels…') : t('Prévisualiser la migration', 'Preview migration')}
+                  </button>
+                  {migrationPreview && (
+                    <button
+                      type="button"
+                      disabled={runningMigration || loadingMigrationPreview || (migrationPreview.status_counts.ready || 0) + (migrationPreview.status_counts.recoverable || 0) === 0}
+                      onClick={() => void handleRunPanelMigration()}
+                      className="h-10 px-5 rounded-lg bg-[#0A0A0A] hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {runningMigration ? t('Migration en cours…', 'Migrating…') : t('Migrer les comptes prêts', 'Migrate ready accounts')}
+                    </button>
+                  )}
+                </div>
+
+                {migrationPreview && (
+                  <div className="space-y-3">
+                    <div className="text-[11px] text-neutral-500">
+                      {migrationPreview.source_accounts} {t('comptes source détectés', 'source accounts found')} · {migrationPreview.destination_accounts}{' '}
+                      {t('comptes destination', 'destination accounts')} · {t('Prêts :', 'Ready:')}{' '}
+                      {(migrationPreview.status_counts.ready || 0) + (migrationPreview.status_counts.recoverable || 0)}
+                    </div>
+                    <p className="text-[11px] text-amber-800">{migrationPreview.usage_warning}</p>
+                    <div className="max-h-80 overflow-auto border border-neutral-200 rounded-lg divide-y divide-neutral-100">
+                      {migrationResult
+                        ? migrationResult.items.map((item) => (
+                            <div key={item.username} className="px-3 py-2 text-xs flex items-start justify-between gap-3">
+                              <span className="font-mono font-semibold">{item.username}</span>
+                              <span className="text-right">
+                                <span className="font-semibold">{item.status}</span>
+                                <span className="block text-neutral-500">{item.message}</span>
+                              </span>
+                            </div>
+                          ))
+                        : migrationPreview.items.map((item) => (
+                            <div key={item.id || item.username} className="px-3 py-2 text-xs grid grid-cols-[minmax(0,1fr)_auto] gap-3">
+                              <div className="min-w-0">
+                                <div className="font-mono font-semibold truncate">{item.username}</div>
+                                <div className="text-neutral-500 truncate">
+                                  {item.display_name || '—'} · {formatGb(item.quota_gb)} · {item.expire_date?.slice(0, 10) || '—'}
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <div className={`font-semibold ${item.status === 'ready' || item.status === 'recoverable' ? 'text-[#15803D]' : 'text-amber-800'}`}>
+                                  {item.status}
+                                </div>
+                                <div className="text-[11px] text-neutral-500 max-w-xs">{item.message}</div>
+                              </div>
+                            </div>
+                          ))}
+                      {migrationPreview.items.length === 0 && (
+                        <div className="p-4 text-center text-xs text-neutral-500">{t('Aucun compte source trouvé.', 'No source accounts found.')}</div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

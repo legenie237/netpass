@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import {
   createIphoneNpvModule,
   getPanelIsolationKey,
@@ -567,4 +567,386 @@ test('public client usage link exposes only consumption counters, not setup or S
   assert.equal(JSON.stringify(json).includes('ssh.internal.example'), false);
   assert.equal(json.card.used_gb, 2);
   assert.equal(json.card.remaining_gb, 3);
+});
+
+async function createPanelMigrationHarness(
+  t: TestContext,
+  options: { sourceAccounts: any[]; destinationAccounts?: any[]; rejectCreate?: (username: string, attempt: number) => boolean }
+) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iphone-panel-migration-'));
+  const storePath = path.join(dataDir, 'iphone-npv-store.json');
+  const sourceSecret = 'source-migration-secret';
+  const destinationSecret = 'destination-migration-secret';
+  const envKeys = [
+    'IPHONE_MIGRATION_SOURCE_PANEL_URL',
+    'IPHONE_MIGRATION_SOURCE_PANEL_USERNAME',
+    'IPHONE_MIGRATION_SOURCE_PANEL_PASSWORD',
+    'IPHONE_MIGRATION_SOURCE_PANEL_TOKEN',
+    'IPHONE_PANEL_URL',
+    'IPHONE_PANEL_USERNAME',
+    'IPHONE_PANEL_PASSWORD',
+    'IPHONE_PANEL_TOKEN',
+  ];
+  const originalEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  process.env.IPHONE_MIGRATION_SOURCE_PANEL_URL = 'https://source.example.test';
+  process.env.IPHONE_MIGRATION_SOURCE_PANEL_TOKEN = sourceSecret;
+  process.env.IPHONE_MIGRATION_SOURCE_PANEL_USERNAME = '';
+  process.env.IPHONE_MIGRATION_SOURCE_PANEL_PASSWORD = '';
+  process.env.IPHONE_PANEL_URL = '';
+  process.env.IPHONE_PANEL_USERNAME = '';
+  process.env.IPHONE_PANEL_PASSWORD = '';
+  process.env.IPHONE_PANEL_TOKEN = '';
+
+  const trackedClients = Object.fromEntries(
+    options.sourceAccounts.map((account) => [
+      `client-${account.id}`,
+      {
+        id: `client-${account.id}`,
+        reseller_login: 'ordinary-reseller',
+        template_id: 'template1',
+        template_name: 'Template one',
+        display_name: `Client ${account.username}`,
+        public_token: 'a'.repeat(32),
+        remote_id: account.id,
+        username: account.username,
+        password: 'stored-password-must-not-be-used',
+        quota_gb: (account.trafficLimitBytes || 5 * 1024 ** 3) / 1024 ** 3,
+        duration_days: 30,
+        max_login: account.maxLogin ?? 1,
+        expire_date: account.expireDate || '2030-01-01T00:00:00.000Z',
+        enabled: account.enabled ?? true,
+        status: account.status || 'active',
+        last_used_bytes: account.trafficUsedBytes || 0,
+        last_online_sessions: 0,
+        last_synced_at: 1,
+        created_at: 1,
+        updated_at: 1,
+      },
+    ])
+  );
+  fs.writeFileSync(
+    storePath,
+    JSON.stringify({
+      version: 2,
+      panel: {
+        panel_url: 'https://destination.example.test',
+        panel_username: '',
+        panel_password: '',
+        panel_token: destinationSecret,
+        default_panel_method: 'SSH WS',
+        refund_policy: 'remaining',
+      },
+      templates: {
+        template1: {
+          id: 'template1',
+          name: 'Template one',
+          operator: 'Operator',
+          panel_method: 'SSH WS',
+          enabled: true,
+          protocol: { sshHost: '' },
+        },
+      },
+      resellers: {
+        'ordinary-reseller': {
+          login: 'ordinary-reseller',
+          enabled: true,
+          credited_gb: 100,
+          allocated_gb: 5 * options.sourceAccounts.length,
+          created_at: 1,
+          updated_at: 1,
+        },
+      },
+      clients: trackedClients,
+    })
+  );
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const admin = req.header('x-test-role') === 'admin';
+    (req as express.Request & { session?: unknown }).session = admin
+      ? { login: 'root', role: 'admin', isSuperAdmin: true }
+      : { login: 'ordinary-reseller', role: 'reseller' };
+    next();
+  });
+  app.use(
+    '/api/iphone',
+    createIphoneNpvModule({
+      dataDir,
+      requireAuth: (_req, _res, next) => next(),
+      listPortalResellers: () => accounts,
+    }).router
+  );
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const originalFetch = globalThis.fetch;
+  const destinationAccounts = [...(options.destinationAccounts || [])];
+  const createAttempts = new Map<string, number>();
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = String(init?.method || 'GET');
+    const headers = new Headers(init?.headers);
+    if (url.startsWith('https://source.example.test/')) {
+      assert.equal(headers.get('Authorization'), `Bearer ${sourceSecret}`);
+      if (url === 'https://source.example.test/api/ssh/accounts' && method === 'GET') {
+        return new Response(JSON.stringify(options.sourceAccounts), { status: 200 });
+      }
+    }
+    if (url.startsWith('https://destination.example.test/')) {
+      assert.equal(headers.get('Authorization'), `Bearer ${destinationSecret}`);
+      if (url === 'https://destination.example.test/api/ssh/accounts' && method === 'GET') {
+        return new Response(JSON.stringify(destinationAccounts), { status: 200 });
+      }
+      if (url === 'https://destination.example.test/api/ssh/accounts' && method === 'POST') {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        const attempt = (createAttempts.get(body.username) || 0) + 1;
+        createAttempts.set(body.username, attempt);
+        if (options.rejectCreate?.(body.username, attempt)) {
+          return new Response(JSON.stringify({ error: `rejected ${destinationSecret}` }), { status: 400 });
+        }
+        const created = {
+          ...body,
+          id: `destination-${body.username}`,
+          status: body.enabled ? 'active' : 'disabled',
+          trafficUsedBytes: 0,
+          trafficUploadBytes: 0,
+          trafficDownloadBytes: 0,
+          onlineSessions: 0,
+          lastConnectionAt: null,
+          ips: [],
+        };
+        destinationAccounts.push(created);
+        return new Response(JSON.stringify({ account: created }), { status: 201 });
+      }
+    }
+    throw new Error(`Unexpected test panel request: ${method} ${url}`);
+  }) as typeof fetch;
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    for (const key of envKeys) {
+      const value = originalEnv[key];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const address = server.address() as AddressInfo;
+  const localFetch = originalFetch;
+  return {
+    storePath,
+    destinationAccounts,
+    createAttempts,
+    request: (url: string, role: 'admin' | 'vendor' = 'admin', init?: RequestInit) =>
+      localFetch(`http://127.0.0.1:${address.port}/api/iphone${url}`, {
+        ...init,
+        headers: { 'Content-Type': 'application/json', 'x-test-role': role, ...(init?.headers || {}) },
+      }),
+    secrets: [sourceSecret, destinationSecret, ...options.sourceAccounts.map((account) => account.password).filter(Boolean)],
+  };
+}
+
+function migrationSourceAccount(id: string, username: string, password = 'source-account-password') {
+  return {
+    id,
+    username,
+    password,
+    method: 'SSH WS',
+    enabled: true,
+    status: 'active',
+    trafficLimitBytes: 5 * 1024 ** 3,
+    trafficUsedBytes: 2 * 1024 ** 3,
+    trafficUploadBytes: 1 * 1024 ** 3,
+    trafficDownloadBytes: 1 * 1024 ** 3,
+    maxLogin: 2,
+    onlineSessions: 0,
+    expireDate: '2030-01-01T00:00:00.000Z',
+    durationDays: 30,
+    remark: 'Imported test user',
+  };
+}
+
+test('panel migration preview is read-only and masks all credentials', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [migrationSourceAccount('source-1', 'customer-one')],
+  });
+
+  const denied = await harness.request('/admin/panel/migration/preview', 'vendor');
+  assert.equal(denied.status, 403);
+  const response = await harness.request('/admin/panel/migration/preview');
+  assert.equal(response.status, 200);
+  const json = await response.json();
+  assert.equal(json.items[0].status, 'ready');
+  assert.equal(json.items[0].quota_gb, 5);
+  assert.equal(json.items[0].expire_date, '2030-01-01T00:00:00.000Z');
+  assert.equal(harness.destinationAccounts.length, 0);
+  assert.equal(harness.createAttempts.size, 0);
+  for (const secret of harness.secrets) assert.equal(JSON.stringify(json).includes(secret), false);
+  assert.match(json.usage_warning, /compteurs de consommation ne sont pas importés/);
+});
+
+test('panel migration blocks destination collisions without creating duplicates', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [migrationSourceAccount('source-1', 'customer-one')],
+    destinationAccounts: [
+      {
+        id: 'pre-existing-target',
+        username: 'customer-one',
+        enabled: true,
+        status: 'active',
+        trafficLimitBytes: 5 * 1024 ** 3,
+        trafficUsedBytes: 0,
+        maxLogin: 2,
+        onlineSessions: 0,
+        expireDate: '2030-01-01T00:00:00.000Z',
+        durationDays: 30,
+      },
+    ],
+  });
+  const previewResponse = await harness.request('/admin/panel/migration/preview');
+  const preview = await previewResponse.json();
+  assert.equal(preview.items[0].status, 'collision');
+  const runResponse = await harness.request('/admin/panel/migration/run', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id }),
+  });
+  const result = await runResponse.json();
+  assert.equal(result.items[0].status, 'collision');
+  assert.equal(harness.destinationAccounts.length, 1);
+  assert.equal(harness.createAttempts.size, 0);
+});
+
+test('panel migration excludes clients attached to a separate vendor panel', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [migrationSourceAccount('source-1', 'customer-one')],
+  });
+  const store = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  store.clients['vendor-client'] = {
+    ...store.clients['client-source-1'],
+    id: 'vendor-client',
+    reseller_login: 'ordinary-reseller',
+    panel_owner_login: 'vendor-panel-owner',
+  };
+  delete store.clients['client-source-1'];
+  fs.writeFileSync(harness.storePath, JSON.stringify(store));
+
+  const previewResponse = await harness.request('/admin/panel/migration/preview');
+  const preview = await previewResponse.json();
+  assert.equal(preview.items[0].status, 'other_panel');
+  assert.match(preview.items[0].message, /panel vendeur distinct/);
+
+  const runResponse = await harness.request('/admin/panel/migration/run', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id }),
+  });
+  assert.equal((await runResponse.json()).items[0].status, 'other_panel');
+  assert.equal(harness.destinationAccounts.length, 0);
+  assert.equal(harness.createAttempts.size, 0);
+});
+
+test('panel migration refuses to act on a stale preview', async (t) => {
+  const source = migrationSourceAccount('source-1', 'customer-one');
+  const harness = await createPanelMigrationHarness(t, { sourceAccounts: [source] });
+  const previewResponse = await harness.request('/admin/panel/migration/preview');
+  const preview = await previewResponse.json();
+  source.trafficLimitBytes = 8 * 1024 ** 3;
+
+  const runResponse = await harness.request('/admin/panel/migration/run', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id }),
+  });
+  assert.equal(runResponse.status, 409);
+  assert.match((await runResponse.json()).error, /ont changé depuis l’aperçu/);
+  assert.equal(harness.destinationAccounts.length, 0);
+  assert.equal(harness.createAttempts.size, 0);
+});
+
+test('panel migration resumes rejected accounts and is idempotent for completed accounts', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [migrationSourceAccount('source-1', 'customer-one'), migrationSourceAccount('source-2', 'customer-two')],
+    rejectCreate: (username, attempt) => username === 'customer-two' && attempt === 1,
+  });
+  const previewResponse = await harness.request('/admin/panel/migration/preview');
+  const preview = await previewResponse.json();
+
+  const firstResponse = await harness.request('/admin/panel/migration/run', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id }),
+  });
+  const firstRun = await firstResponse.json();
+  assert.equal(firstRun.migrated, 1);
+  assert.equal(firstRun.failed, 1);
+  assert.equal(harness.destinationAccounts.length, 1);
+  assert.equal(harness.destinationAccounts[0].trafficLimitBytes, 5 * 1024 ** 3);
+  assert.equal(harness.destinationAccounts[0].expireDate, '2030-01-01T00:00:00.000Z');
+  assert.equal(harness.destinationAccounts[0].password, 'source-account-password');
+
+  const retryResponse = await harness.request('/admin/panel/migration/run', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id }),
+  });
+  const retryRun = await retryResponse.json();
+  assert.equal(retryRun.migrated, 1);
+  assert.equal(retryRun.failed, 0);
+  assert.equal(retryRun.items.find((item: any) => item.username === 'customer-one').status, 'already_migrated');
+  assert.equal(harness.createAttempts.get('customer-one'), 1);
+  assert.equal(harness.createAttempts.get('customer-two'), 2);
+  assert.equal(harness.destinationAccounts.length, 2);
+  for (const secret of harness.secrets) assert.equal(JSON.stringify(firstRun).includes(secret), false);
+  const savedStore = fs.readFileSync(harness.storePath, 'utf8');
+  assert.equal(savedStore.includes(harness.secrets[0]), false);
+  const parsedStore = JSON.parse(savedStore);
+  assert.equal(parsedStore.clients['client-source-1'].remote_id, 'destination-customer-one');
+  assert.equal(parsedStore.clients['client-source-1'].password, 'source-account-password');
+  assert.equal(parsedStore.clients['client-source-1'].quota_gb, 5);
+  assert.equal(parsedStore.clients['client-source-1'].expire_date, '2030-01-01T00:00:00.000Z');
+  const migrationState = JSON.stringify(parsedStore.panel_migrations);
+  for (const secret of harness.secrets) assert.equal(migrationState.includes(secret), false);
+});
+
+test('panel migration processes large inventories in resumable bounded batches', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [
+      migrationSourceAccount('source-1', 'customer-one'),
+      migrationSourceAccount('source-2', 'customer-two'),
+      migrationSourceAccount('source-3', 'customer-three'),
+    ],
+  });
+  const previewResponse = await harness.request('/admin/panel/migration/preview');
+  const preview = await previewResponse.json();
+  const firstResponse = await harness.request('/admin/panel/migration/run', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id }),
+  });
+  const firstBatch = await firstResponse.json();
+  assert.equal(firstBatch.done, false);
+  assert.equal(firstBatch.items.length, 2);
+  assert.ok(firstBatch.next_cursor);
+  assert.equal(harness.destinationAccounts.length, 2);
+
+  const secondResponse = await harness.request('/admin/panel/migration/run', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id, cursor: firstBatch.next_cursor }),
+  });
+  const secondBatch = await secondResponse.json();
+  assert.equal(secondBatch.done, true);
+  assert.equal(secondBatch.migrated, 1);
+  assert.equal(harness.destinationAccounts.length, 3);
+});
+
+test('panel migration blocks accounts when source API omits their password', async (t) => {
+  const source = migrationSourceAccount('source-1', 'customer-one');
+  delete (source as Partial<typeof source>).password;
+  const harness = await createPanelMigrationHarness(t, { sourceAccounts: [source] });
+  const previewResponse = await harness.request('/admin/panel/migration/preview');
+  const preview = await previewResponse.json();
+  assert.equal(preview.items[0].status, 'password_unavailable');
+  const runResponse = await harness.request('/admin/panel/migration/run', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id }),
+  });
+  const result = await runResponse.json();
+  assert.equal(result.items[0].status, 'password_unavailable');
+  assert.equal(harness.createAttempts.size, 0);
 });
