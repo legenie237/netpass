@@ -29,6 +29,16 @@ test('only an API partner can be granted a vendor-owned panel', () => {
   assert.equal(isApiPartnerLogin('ordinary-reseller', accounts), false);
 });
 
+test('admin console keeps client purge separate from balance reset with exact confirmation prompts', () => {
+  const source = fs.readFileSync(new URL('../src/components/iphone/IphoneNpvAdminPanel.tsx', import.meta.url), 'utf8');
+  assert.match(source, /Zone de danger · supprimer les clients iPhone/);
+  assert.match(source, /Réinitialiser les soldes disponibles iPhone/);
+  assert.match(source, /Type exactly SUPPRIMER to continue/);
+  assert.match(source, /Type exactly RESTAURER to continue/);
+  assert.match(source, /Separate from deleting clients/);
+  assert.match(source, /available-quota-reset\/rollback/);
+});
+
 test('client creation form has no suggested packages or prices but keeps individual settings', () => {
   const source = fs.readFileSync(new URL('../src/components/iphone/IphoneNpvResellerPanel.tsx', import.meta.url), 'utf8');
   const createFormStart = source.indexOf('{/* MODAL: CREATE CLIENT */}');
@@ -571,7 +581,13 @@ test('public client usage link exposes only consumption counters, not setup or S
 
 async function createPanelMigrationHarness(
   t: TestContext,
-  options: { sourceAccounts: any[]; destinationAccounts?: any[]; rejectCreate?: (username: string, attempt: number) => boolean }
+  options: {
+    sourceAccounts: any[];
+    destinationAccounts?: any[];
+    vendorPanelAccounts?: any[];
+    rejectCreate?: (username: string, attempt: number) => boolean;
+    rejectDelete?: (remoteId: string, attempt: number) => boolean;
+  }
 ) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iphone-panel-migration-'));
   const storePath = path.join(dataDir, 'iphone-npv-store.json');
@@ -681,7 +697,9 @@ async function createPanelMigrationHarness(
   await new Promise<void>((resolve) => server.once('listening', resolve));
   const originalFetch = globalThis.fetch;
   const destinationAccounts = [...(options.destinationAccounts || [])];
+  const vendorPanelAccounts = [...(options.vendorPanelAccounts || [])];
   const createAttempts = new Map<string, number>();
+  const deleteAttempts = new Map<string, number>();
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     const method = String(init?.method || 'GET');
@@ -718,6 +736,35 @@ async function createPanelMigrationHarness(
         destinationAccounts.push(created);
         return new Response(JSON.stringify({ account: created }), { status: 201 });
       }
+      const deleteMatch = url.match(/^https:\/\/destination\.example\.test\/api\/ssh\/accounts\/([^/?]+)$/);
+      if (deleteMatch && method === 'DELETE') {
+        const remoteId = decodeURIComponent(deleteMatch[1]);
+        const attempt = (deleteAttempts.get(remoteId) || 0) + 1;
+        deleteAttempts.set(remoteId, attempt);
+        if (options.rejectDelete?.(remoteId, attempt)) {
+          return new Response(JSON.stringify({ error: `rejected ${destinationSecret}` }), { status: 500 });
+        }
+        const accountIndex = destinationAccounts.findIndex((account) => account.id === remoteId);
+        if (accountIndex < 0) return new Response(JSON.stringify({ error: 'missing' }), { status: 404 });
+        destinationAccounts.splice(accountIndex, 1);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+    }
+    if (url.startsWith('https://vendor-panel.example.test/')) {
+      assert.equal(headers.get('Authorization'), 'Bearer vendor-panel-secret');
+      const deleteMatch = url.match(/^https:\/\/vendor-panel\.example\.test\/api\/ssh\/accounts\/([^/?]+)$/);
+      if (deleteMatch && method === 'DELETE') {
+        const remoteId = decodeURIComponent(deleteMatch[1]);
+        const attempt = (deleteAttempts.get(remoteId) || 0) + 1;
+        deleteAttempts.set(remoteId, attempt);
+        if (options.rejectDelete?.(remoteId, attempt)) {
+          return new Response(JSON.stringify({ error: 'vendor delete rejected' }), { status: 500 });
+        }
+        const accountIndex = vendorPanelAccounts.findIndex((account) => account.id === remoteId);
+        if (accountIndex < 0) return new Response(JSON.stringify({ error: 'missing' }), { status: 404 });
+        vendorPanelAccounts.splice(accountIndex, 1);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
     }
     throw new Error(`Unexpected test panel request: ${method} ${url}`);
   }) as typeof fetch;
@@ -737,7 +784,9 @@ async function createPanelMigrationHarness(
   return {
     storePath,
     destinationAccounts,
+    vendorPanelAccounts,
     createAttempts,
+    deleteAttempts,
     request: (url: string, role: 'admin' | 'vendor' = 'admin', init?: RequestInit) =>
       localFetch(`http://127.0.0.1:${address.port}/api/iphone${url}`, {
         ...init,
@@ -766,6 +815,343 @@ function migrationSourceAccount(id: string, username: string, password = 'source
     remark: 'Imported test user',
   };
 }
+
+test('admin client purge previews and removes only linked NPV records and accounts', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [
+      migrationSourceAccount('source-1', 'customer-one'),
+      migrationSourceAccount('source-2', 'customer-two'),
+    ],
+    destinationAccounts: [
+      { id: 'target-global-one', username: 'customer-two' },
+      { id: 'unrelated-global-account', username: 'not-in-netpass' },
+    ],
+    vendorPanelAccounts: [
+      { id: 'target-vendor-one', username: 'customer-one' },
+      { id: 'unrelated-vendor-account', username: 'also-not-in-netpass' },
+    ],
+  });
+  const store = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  store.clients['client-source-1'].remote_id = 'target-vendor-one';
+  store.clients['client-source-1'].panel_owner_login = 'vendor-one';
+  store.clients['client-source-2'].remote_id = 'target-global-one';
+  store.clients['client-no-remote'] = {
+    ...store.clients['client-source-1'],
+    id: 'client-no-remote',
+    remote_id: undefined,
+    panel_owner_login: undefined,
+    username: 'customer-no-remote',
+    public_token: 'b'.repeat(32),
+  };
+  store.resellers['ordinary-reseller'].credited_gb = 321;
+  store.resellers['ordinary-reseller'].allocated_gb = 25;
+  store.panel.updated_at = 123;
+  store.ledger = [{ id: 'keep-ledger', type: 'admin_credit', delta_gb: 10 }];
+  store.packages = { 'keep-package': { id: 'keep-package', name: 'Keep package', quota_gb: 10 } };
+  store.vendor_panels = {
+    'vendor-one': {
+      enabled: true,
+      panel: {
+        panel_url: 'https://vendor-panel.example.test',
+        panel_username: '',
+        panel_password: '',
+        panel_token: 'vendor-panel-secret',
+        default_panel_method: 'SSH WS',
+        refund_policy: 'remaining',
+        updated_at: 456,
+      },
+    },
+  };
+  store.panel_migrations = { 'keep-migration-state': { state: 'completed' } };
+  store.quota_reset_backups = { 'keep-reset-backup': { id: 'keep-reset-backup', entries: {} } };
+  fs.writeFileSync(harness.storePath, JSON.stringify(store));
+  const preservedBefore = {
+    resellers: store.resellers,
+    ledger: store.ledger,
+    packages: store.packages,
+    templates: store.templates,
+    panel: store.panel,
+    vendor_panels: store.vendor_panels,
+    panel_migrations: store.panel_migrations,
+    quota_reset_backups: store.quota_reset_backups,
+  };
+
+  assert.equal((await harness.request('/admin/clients/purge/preview', 'vendor')).status, 403);
+  const previewResponse = await harness.request('/admin/clients/purge/preview');
+  assert.equal(previewResponse.status, 200);
+  const preview = await previewResponse.json();
+  assert.equal(preview.dry_run, true);
+  assert.equal(preview.client_count, 3);
+  assert.equal(preview.linked_remote_accounts, 2);
+  assert.equal(preview.vendor_panel_accounts, 1);
+  assert.equal(preview.missing_remote_ids, 1);
+  assert.equal(preview.preserves.balances, true);
+  assert.equal(harness.destinationAccounts.length, 2);
+  assert.equal(harness.vendorPanelAccounts.length, 2);
+  assert.equal(harness.deleteAttempts.size, 0);
+
+  const rejected = await harness.request('/admin/clients/purge', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id, confirmation: 'supprimer' }),
+  });
+  assert.equal(rejected.status, 400);
+  assert.equal(harness.deleteAttempts.size, 0);
+
+  const response = await harness.request('/admin/clients/purge', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id, confirmation: 'SUPPRIMER' }),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.deleted_records, 3);
+  assert.equal(result.deleted_remote_accounts, 2);
+  assert.equal(result.failed, 0);
+  assert.equal(result.remaining_clients, 0);
+  assert.equal(harness.deleteAttempts.get('target-vendor-one'), 1);
+  assert.equal(harness.deleteAttempts.get('target-global-one'), 1);
+  assert.deepEqual(harness.destinationAccounts.map((account) => account.id), ['unrelated-global-account']);
+  assert.deepEqual(harness.vendorPanelAccounts.map((account) => account.id), ['unrelated-vendor-account']);
+
+  const saved = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  assert.deepEqual(saved.clients, {});
+  for (const key of [
+    'resellers',
+    'ledger',
+    'packages',
+    'templates',
+    'panel',
+    'vendor_panels',
+    'panel_migrations',
+    'quota_reset_backups',
+  ] as const) {
+    assert.deepEqual(saved[key], preservedBefore[key]);
+  }
+});
+
+test('admin client purge keeps failed records for retry and is idempotent', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [
+      migrationSourceAccount('source-1', 'customer-one'),
+      migrationSourceAccount('source-2', 'customer-two'),
+    ],
+    destinationAccounts: [
+      { id: 'target-one', username: 'customer-one' },
+      { id: 'target-two', username: 'customer-two' },
+      { id: 'unrelated-account', username: 'not-in-netpass' },
+    ],
+    rejectDelete: (remoteId, attempt) => remoteId === 'target-two' && attempt === 1,
+  });
+  const store = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  store.clients['client-source-1'].remote_id = 'target-one';
+  store.clients['client-source-2'].remote_id = 'target-two';
+  fs.writeFileSync(harness.storePath, JSON.stringify(store));
+
+  const firstPreview = await (await harness.request('/admin/clients/purge/preview')).json();
+  const firstRun = await harness.request('/admin/clients/purge', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: firstPreview.preview_id, confirmation: 'SUPPRIMER' }),
+  });
+  assert.equal(firstRun.status, 200);
+  const firstResult = await firstRun.json();
+  assert.equal(firstResult.deleted_records, 1);
+  assert.equal(firstResult.failed, 1);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(harness.storePath, 'utf8')).clients), ['client-source-2']);
+  assert.deepEqual(harness.destinationAccounts.map((account) => account.id).sort(), ['target-two', 'unrelated-account']);
+
+  const retryPreview = await (await harness.request('/admin/clients/purge/preview')).json();
+  assert.equal(retryPreview.client_count, 1);
+  const retryResponse = await harness.request('/admin/clients/purge', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: retryPreview.preview_id, confirmation: 'SUPPRIMER' }),
+  });
+  const retryResult = await retryResponse.json();
+  assert.equal(retryResult.deleted_records, 1);
+  assert.equal(retryResult.failed, 0);
+  assert.deepEqual(harness.destinationAccounts.map((account) => account.id), ['unrelated-account']);
+  assert.equal(harness.deleteAttempts.get('target-two'), 2);
+
+  const emptyPreview = await (await harness.request('/admin/clients/purge/preview')).json();
+  const emptyRun = await harness.request('/admin/clients/purge', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: emptyPreview.preview_id, confirmation: 'SUPPRIMER' }),
+  });
+  assert.equal((await emptyRun.json()).deleted_records, 0);
+  assert.equal(harness.destinationAccounts.length, 1);
+});
+
+test('reseller quota reset previews all account kinds, preserves ledger and supports guarded rollback', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [migrationSourceAccount('source-1', 'customer-one')],
+  });
+  const store = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  store.resellers['ordinary-reseller'].credited_gb = 100;
+  store.resellers['ordinary-reseller'].allocated_gb = 5;
+  store.resellers['vendor-one'] = {
+    login: 'vendor-one',
+    enabled: true,
+    credited_gb: 30,
+    allocated_gb: 10,
+    note: 'vendor',
+    created_at: 1,
+    updated_at: 10,
+  };
+  store.resellers.distributor = {
+    login: 'distributor',
+    enabled: true,
+    credited_gb: 10,
+    allocated_gb: 10,
+    note: 'distributor',
+    created_at: 1,
+    updated_at: 11,
+  };
+  store.resellers.inconsistent = {
+    login: 'inconsistent',
+    enabled: false,
+    credited_gb: 4,
+    allocated_gb: 8,
+    note: 'preserve inconsistent pre-existing balance',
+    created_at: 1,
+    updated_at: 12,
+  };
+  store.ledger = [{ id: 'ledger-1', type: 'admin_credit', delta_gb: 50, note: 'do not alter history' }];
+  store.packages = { 'package-1': { id: 'package-1', name: 'Existing package' } };
+  store.templates = { template1: { ...store.templates.template1, name: 'Existing template' } };
+  store.panel.refund_policy = 'unused_only';
+  store.panel.updated_at = 123;
+  store.vendor_panels = {};
+  store.quota_reset_backups = {};
+  fs.writeFileSync(harness.storePath, JSON.stringify(store));
+  const before = JSON.parse(JSON.stringify(store));
+
+  assert.equal((await harness.request('/admin/resellers/available-quota-reset/preview', 'vendor')).status, 403);
+  const previewResponse = await harness.request('/admin/resellers/available-quota-reset/preview');
+  assert.equal(previewResponse.status, 200);
+  const preview = await previewResponse.json();
+  assert.equal(preview.dry_run, true);
+  assert.equal(preview.reseller_count, 4);
+  assert.equal(preview.accounts_to_reset, 2);
+  assert.equal(preview.already_zero, 2);
+  assert.equal(preview.inconsistent_accounts, 1);
+  assert.equal(preview.invalid_accounts, 0);
+  assert.equal(preview.available_gb_to_reset, 115);
+
+  const wrongConfirmation = await harness.request('/admin/resellers/available-quota-reset', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id, confirmation: 'RESTAURER' }),
+  });
+  assert.equal(wrongConfirmation.status, 400);
+  assert.equal(JSON.parse(fs.readFileSync(harness.storePath, 'utf8')).resellers['ordinary-reseller'].credited_gb, 100);
+
+  const resetResponse = await harness.request('/admin/resellers/available-quota-reset', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id, confirmation: 'SUPPRIMER' }),
+  });
+  assert.equal(resetResponse.status, 200);
+  const reset = await resetResponse.json();
+  assert.equal(reset.reset_accounts, 2);
+  assert.equal(reset.available_gb_zeroed, 115);
+  assert.equal(reset.ledger_changed, false);
+  assert.ok(reset.backup_id);
+  const resetStore = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  assert.equal(resetStore.resellers['ordinary-reseller'].credited_gb, 5);
+  assert.equal(resetStore.resellers['ordinary-reseller'].allocated_gb, 5);
+  assert.equal(resetStore.resellers['vendor-one'].credited_gb, 10);
+  assert.equal(resetStore.resellers['vendor-one'].allocated_gb, 10);
+  assert.equal(resetStore.resellers.distributor.credited_gb, 10);
+  assert.equal(resetStore.resellers.inconsistent.credited_gb, 4);
+  assert.equal(resetStore.resellers.inconsistent.allocated_gb, 8);
+  assert.deepEqual(resetStore.ledger, before.ledger);
+  assert.deepEqual(resetStore.packages, before.packages);
+  assert.deepEqual(resetStore.templates, before.templates);
+  assert.deepEqual(resetStore.panel, before.panel);
+  assert.deepEqual(resetStore.vendor_panels, before.vendor_panels);
+  for (const account of Object.values(resetStore.resellers) as Array<{ credited_gb: number; allocated_gb: number }>) {
+    assert.ok(Math.max(0, account.credited_gb - account.allocated_gb) <= 0.001);
+  }
+
+  const wrongRollback = await harness.request('/admin/resellers/available-quota-reset/rollback', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ backup_id: reset.backup_id, confirmation: 'SUPPRIMER' }),
+  });
+  assert.equal(wrongRollback.status, 400);
+  const rollbackResponse = await harness.request('/admin/resellers/available-quota-reset/rollback', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ backup_id: reset.backup_id, confirmation: 'RESTAURER' }),
+  });
+  assert.equal(rollbackResponse.status, 200);
+  assert.equal((await rollbackResponse.json()).restored_accounts, 2);
+  const restoredStore = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  assert.equal(restoredStore.resellers['ordinary-reseller'].credited_gb, 100);
+  assert.equal(restoredStore.resellers['vendor-one'].credited_gb, 30);
+  assert.deepEqual(restoredStore.ledger, before.ledger);
+  assert.ok(restoredStore.quota_reset_backups[reset.backup_id].rolled_back_at);
+});
+
+test('reseller quota reset rejects stale previews and refuses rollback over newer balance activity', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [migrationSourceAccount('source-1', 'customer-one')],
+  });
+  const preview = await (await harness.request('/admin/resellers/available-quota-reset/preview')).json();
+  const creditBefore = await harness.request('/admin/resellers/ordinary-reseller/adjust-gb', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ gb: 100, mode: 'credit' }),
+  });
+  assert.equal(creditBefore.status, 200);
+  const staleRun = await harness.request('/admin/resellers/available-quota-reset', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id, confirmation: 'SUPPRIMER' }),
+  });
+  assert.equal(staleRun.status, 409);
+  assert.equal(JSON.parse(fs.readFileSync(harness.storePath, 'utf8')).resellers['ordinary-reseller'].credited_gb, 200);
+
+  const freshPreview = await (await harness.request('/admin/resellers/available-quota-reset/preview')).json();
+  const resetResponse = await harness.request('/admin/resellers/available-quota-reset', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: freshPreview.preview_id, confirmation: 'SUPPRIMER' }),
+  });
+  const reset = await resetResponse.json();
+  const afterReset = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  const newCredit = await harness.request('/admin/resellers/ordinary-reseller/adjust-gb', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ gb: 1, mode: 'credit' }),
+  });
+  assert.equal(newCredit.status, 200);
+  const rollback = await harness.request('/admin/resellers/available-quota-reset/rollback', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ backup_id: reset.backup_id, confirmation: 'RESTAURER' }),
+  });
+  assert.equal(rollback.status, 409);
+  const afterRejectedRollback = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  assert.equal(afterRejectedRollback.resellers['ordinary-reseller'].credited_gb, afterReset.resellers['ordinary-reseller'].credited_gb + 1);
+  assert.equal(afterRejectedRollback.quota_reset_backups[reset.backup_id].rolled_back_at, undefined);
+});
+
+test('reseller quota reset blocks invalid balance rows without partial changes', async (t) => {
+  const harness = await createPanelMigrationHarness(t, {
+    sourceAccounts: [migrationSourceAccount('source-1', 'customer-one')],
+  });
+  const store = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  store.resellers.invalid = {
+    login: 'invalid',
+    enabled: true,
+    credited_gb: -1,
+    allocated_gb: 0,
+    created_at: 1,
+    updated_at: 1,
+  };
+  fs.writeFileSync(harness.storePath, JSON.stringify(store));
+  const preview = await (await harness.request('/admin/resellers/available-quota-reset/preview')).json();
+  assert.equal(preview.invalid_accounts, 1);
+  const response = await harness.request('/admin/resellers/available-quota-reset', 'admin', {
+    method: 'POST',
+    body: JSON.stringify({ preview_id: preview.preview_id, confirmation: 'SUPPRIMER' }),
+  });
+  assert.equal(response.status, 409);
+  const saved = JSON.parse(fs.readFileSync(harness.storePath, 'utf8'));
+  assert.equal(saved.resellers['ordinary-reseller'].credited_gb, 100);
+  assert.equal(saved.resellers.invalid.credited_gb, -1);
+  assert.deepEqual(saved.quota_reset_backups, {});
+});
 
 test('panel migration preview is read-only and masks all credentials', async (t) => {
   const harness = await createPanelMigrationHarness(t, {

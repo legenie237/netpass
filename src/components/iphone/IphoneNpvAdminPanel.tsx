@@ -186,6 +186,69 @@ interface PanelMigrationRun {
   items: Array<{ username: string; status: string; message: string }>;
 }
 
+interface ClientPurgePreview {
+  dry_run: true;
+  preview_id: string;
+  client_count: number;
+  linked_remote_accounts: number;
+  vendor_panel_accounts: number;
+  missing_remote_ids: number;
+  preserves: {
+    reseller_and_distributor_accounts: boolean;
+    balances: boolean;
+    ledger: boolean;
+    panel_settings_and_credentials: boolean;
+    packages_and_templates: boolean;
+  };
+}
+
+interface ClientPurgeRun {
+  ok: boolean;
+  deleted_records: number;
+  deleted_remote_accounts: number;
+  failed: number;
+  remaining_clients: number;
+  items: Array<{ username: string; status: 'deleted' | 'failed'; message: string }>;
+}
+
+interface ResellerQuotaResetPreview {
+  dry_run: true;
+  preview_id: string;
+  reseller_count: number;
+  accounts_to_reset: number;
+  already_zero: number;
+  inconsistent_accounts: number;
+  invalid_accounts: number;
+  available_gb_to_reset: number;
+  warning: string;
+  accounts: Array<{
+    login: string;
+    account_kind: string;
+    credited_gb: number | null;
+    allocated_gb: number | null;
+    available_gb: number;
+    action: 'reset' | 'already_zero' | 'blocked';
+    inconsistent: boolean;
+  }>;
+  rollback_backups: Array<{
+    backup_id: string;
+    created_at: number;
+    accounts_count: number;
+    available_gb_before: number;
+  }>;
+}
+
+interface ResellerQuotaResetRun {
+  ok: boolean;
+  reset_accounts: number;
+  already_zero: number;
+  inconsistent_accounts: number;
+  invalid_accounts: number;
+  available_gb_zeroed: number;
+  backup_id: string | null;
+  ledger_changed: false;
+}
+
 interface Props {
   lang: Lang;
   onNotice?: (text: string, type?: 'ok' | 'err') => void;
@@ -330,6 +393,20 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
   const [migrationError, setMigrationError] = useState<string | null>(null);
   const [loadingMigrationPreview, setLoadingMigrationPreview] = useState(false);
   const [runningMigration, setRunningMigration] = useState(false);
+  const [clientPurgePreview, setClientPurgePreview] = useState<ClientPurgePreview | null>(null);
+  const [clientPurgeResult, setClientPurgeResult] = useState<ClientPurgeRun | null>(null);
+  const [clientPurgeError, setClientPurgeError] = useState<string | null>(null);
+  const [clientPurgeConfirmation, setClientPurgeConfirmation] = useState('');
+  const [loadingClientPurgePreview, setLoadingClientPurgePreview] = useState(false);
+  const [runningClientPurge, setRunningClientPurge] = useState(false);
+  const [showClientPurgeConfirmation, setShowClientPurgeConfirmation] = useState(false);
+  const [resellerQuotaResetPreview, setResellerQuotaResetPreview] = useState<ResellerQuotaResetPreview | null>(null);
+  const [resellerQuotaResetResult, setResellerQuotaResetResult] = useState<ResellerQuotaResetRun | null>(null);
+  const [resellerQuotaResetError, setResellerQuotaResetError] = useState<string | null>(null);
+  const [resellerQuotaResetConfirmation, setResellerQuotaResetConfirmation] = useState('');
+  const [resellerQuotaResetDialog, setResellerQuotaResetDialog] = useState<{ mode: 'reset' | 'rollback'; backupId?: string } | null>(null);
+  const [loadingResellerQuotaResetPreview, setLoadingResellerQuotaResetPreview] = useState(false);
+  const [runningResellerQuotaReset, setRunningResellerQuotaReset] = useState(false);
 
   // Global clients view filters, batch, pack, edit, transfer
   const [clientSearch, setClientSearch] = useState('');
@@ -1073,6 +1150,135 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
     }
   }
 
+  async function handlePreviewClientPurge() {
+    setLoadingClientPurgePreview(true);
+    setClientPurgeError(null);
+    setClientPurgeResult(null);
+    setClientPurgeConfirmation('');
+    try {
+      const res = await fetch('/api/iphone/admin/clients/purge/preview', {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || t('Impossible de prévisualiser la suppression.', 'Could not preview deletion.'));
+      setClientPurgePreview(json as ClientPurgePreview);
+    } catch (err: any) {
+      setClientPurgePreview(null);
+      setClientPurgeError(err?.message || t('Erreur réseau.', 'Network error.'));
+    } finally {
+      setLoadingClientPurgePreview(false);
+    }
+  }
+
+  async function handleRunClientPurge() {
+    if (!clientPurgePreview || clientPurgeConfirmation !== 'SUPPRIMER') return;
+    setRunningClientPurge(true);
+    setClientPurgeError(null);
+    try {
+      const res = await fetch('/api/iphone/admin/clients/purge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ preview_id: clientPurgePreview.preview_id, confirmation: clientPurgeConfirmation }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || t('La suppression n’a pas abouti.', 'Deletion did not complete.'));
+      const result = json as ClientPurgeRun;
+      setClientPurgeResult(result);
+      setClientPurgePreview(null);
+      setClientPurgeConfirmation('');
+      setShowClientPurgeConfirmation(false);
+      notify(
+        result.failed > 0 ? 'err' : 'ok',
+        t(
+          `${result.deleted_records} fiche(s) supprimée(s), ${result.failed} à vérifier. Les soldes et paramètres sont inchangés.`,
+          `${result.deleted_records} record(s) deleted, ${result.failed} need review. Balances and settings are unchanged.`
+        )
+      );
+      await fetchOverview(true);
+    } catch (err: any) {
+      setClientPurgePreview(null);
+      setClientPurgeConfirmation('');
+      setShowClientPurgeConfirmation(false);
+      setClientPurgeError(err?.message || t('Erreur réseau pendant la suppression.', 'Network error during deletion.'));
+    } finally {
+      setRunningClientPurge(false);
+    }
+  }
+
+  async function handlePreviewResellerQuotaReset() {
+    setLoadingResellerQuotaResetPreview(true);
+    setResellerQuotaResetError(null);
+    setResellerQuotaResetConfirmation('');
+    try {
+      const res = await fetch('/api/iphone/admin/resellers/available-quota-reset/preview', {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || t('Impossible de prévisualiser les soldes.', 'Could not preview balances.'));
+      setResellerQuotaResetPreview(json as ResellerQuotaResetPreview);
+    } catch (err: any) {
+      setResellerQuotaResetPreview(null);
+      setResellerQuotaResetError(err?.message || t('Erreur réseau.', 'Network error.'));
+    } finally {
+      setLoadingResellerQuotaResetPreview(false);
+    }
+  }
+
+  async function handleRunResellerQuotaReset() {
+    if (!resellerQuotaResetDialog) return;
+    const expectedConfirmation = resellerQuotaResetDialog.mode === 'reset' ? 'SUPPRIMER' : 'RESTAURER';
+    if (resellerQuotaResetConfirmation !== expectedConfirmation) return;
+    setRunningResellerQuotaReset(true);
+    setResellerQuotaResetError(null);
+    try {
+      const rollback = resellerQuotaResetDialog.mode === 'rollback';
+      const res = await fetch(
+        rollback
+          ? '/api/iphone/admin/resellers/available-quota-reset/rollback'
+          : '/api/iphone/admin/resellers/available-quota-reset',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(
+            rollback
+              ? { backup_id: resellerQuotaResetDialog.backupId, confirmation: resellerQuotaResetConfirmation }
+              : { preview_id: resellerQuotaResetPreview?.preview_id, confirmation: resellerQuotaResetConfirmation }
+          ),
+        }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || t('Action impossible.', 'Action failed.'));
+      setResellerQuotaResetDialog(null);
+      setResellerQuotaResetConfirmation('');
+      setResellerQuotaResetPreview(null);
+      if (rollback) {
+        setResellerQuotaResetResult(null);
+        notify('ok', t(`${Number(json?.restored_accounts || 0)} solde(s) restauré(s); aucun mouvement n’a été ajouté au grand livre.`, `${Number(json?.restored_accounts || 0)} balance(s) restored; no ledger entry was added.`));
+      } else {
+        const result = json as ResellerQuotaResetRun;
+        setResellerQuotaResetResult(result);
+        notify(
+          'ok',
+          t(
+            `${result.reset_accounts} compte(s) remis à zéro (${formatGb(result.available_gb_zeroed)}). Grand livre inchangé.`,
+            `${result.reset_accounts} account(s) reset (${formatGb(result.available_gb_zeroed)}). Ledger unchanged.`
+          )
+        );
+      }
+      await fetchOverview(true);
+      await handlePreviewResellerQuotaReset();
+    } catch (err: any) {
+      setResellerQuotaResetPreview(null);
+      setResellerQuotaResetDialog(null);
+      setResellerQuotaResetConfirmation('');
+      setResellerQuotaResetError(err?.message || t('Erreur réseau.', 'Network error.'));
+    } finally {
+      setRunningResellerQuotaReset(false);
+    }
+  }
+
   async function handleAdminClientAction(client: IphoneClientItem, action: 'toggle' | 'kick' | 'reset-traffic' | 'delete') {
     setBusyClientId(client.id);
     try {
@@ -1733,6 +1939,132 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                       </div>
                     );
                   })
+                )}
+              </div>
+
+              <div className="border border-amber-300 rounded-lg bg-white p-5 space-y-4">
+                <div>
+                  <h3 className="text-sm font-bold text-amber-900">
+                    {t('Réinitialiser les soldes disponibles iPhone', 'Reset available iPhone balances')}
+                  </h3>
+                  <p className="text-xs text-neutral-600 mt-1">
+                    {t(
+                      'Action distincte de la suppression des clients. Pour les comptes ayant un solde disponible, le crédit est ramené au montant déjà alloué; les allocations, comptes, équipes, paramètres et grand livre ne changent pas. Une sauvegarde de retour arrière est conservée et peut être restaurée tant qu’aucun nouveau mouvement n’a modifié ces soldes.',
+                      'Separate from deleting clients. For accounts with available quota, credited GB is reduced to the amount already allocated; allocations, accounts, teams, settings and ledger are unchanged. A rollback backup is retained and can be restored while no new balance activity has changed those accounts.'
+                    )}
+                  </p>
+                </div>
+
+                {resellerQuotaResetError && (
+                  <div className="px-3.5 py-2.5 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-800">
+                    {resellerQuotaResetError}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={loadingResellerQuotaResetPreview || runningResellerQuotaReset}
+                  onClick={() => void handlePreviewResellerQuotaReset()}
+                  className="h-10 px-4 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-[#0A0A0A] cursor-pointer disabled:opacity-50"
+                >
+                  {loadingResellerQuotaResetPreview ? t('Analyse des soldes…', 'Checking balances…') : t('Prévisualiser le reset', 'Preview reset')}
+                </button>
+
+                {resellerQuotaResetPreview && (
+                  <div className="space-y-3">
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950 space-y-1">
+                      <div className="font-semibold">
+                        {t('Aperçu sans modification :', 'Read-only preview:')} {resellerQuotaResetPreview.reseller_count}{' '}
+                        {t('comptes au total', 'accounts total')} · {resellerQuotaResetPreview.accounts_to_reset}{' '}
+                        {t('à remettre à zéro', 'to reset')} · {formatGb(resellerQuotaResetPreview.available_gb_to_reset)}
+                      </div>
+                      <div>
+                        {resellerQuotaResetPreview.already_zero} {t('déjà à zéro', 'already at zero')} ·{' '}
+                        {resellerQuotaResetPreview.inconsistent_accounts} {t('lignes crédit/allocation incohérentes, laissées inchangées', 'inconsistent credit/allocation rows, left unchanged')}
+                      </div>
+                      {resellerQuotaResetPreview.invalid_accounts > 0 && (
+                        <div className="font-semibold text-red-800">
+                          {resellerQuotaResetPreview.invalid_accounts}{' '}
+                          {t('ligne(s) invalide(s) : le reset est bloqué jusqu’à correction.', 'invalid row(s): reset is blocked until corrected.')}
+                        </div>
+                      )}
+                      <div>{resellerQuotaResetPreview.warning}</div>
+                    </div>
+
+                    <div className="max-h-56 overflow-auto border border-neutral-200 rounded-lg divide-y divide-neutral-100">
+                      {resellerQuotaResetPreview.accounts.map((account) => (
+                        <div key={account.login} className="px-3 py-2 text-xs flex items-center justify-between gap-3">
+                          <span className="min-w-0 truncate">
+                            <span className="font-mono font-semibold">@{account.login}</span>
+                            <span className="text-neutral-500"> · {account.account_kind}</span>
+                          </span>
+                          <span className="shrink-0 text-right">
+                            <span className="font-mono tabular-nums">{formatGb(account.available_gb)}</span>
+                            <span className={`ml-2 font-semibold ${account.action === 'blocked' ? 'text-red-700' : account.action === 'reset' ? 'text-amber-800' : 'text-neutral-500'}`}>
+                              {account.action === 'reset'
+                                ? t('à zéro', 'will reset')
+                                : account.action === 'blocked'
+                                  ? t('bloqué', 'blocked')
+                                  : t('déjà zéro', 'already zero')}
+                            </span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {resellerQuotaResetPreview.accounts_to_reset > 0 && resellerQuotaResetPreview.invalid_accounts === 0 && (
+                      <button
+                        type="button"
+                        disabled={runningResellerQuotaReset || loadingResellerQuotaResetPreview}
+                        onClick={() => {
+                          setResellerQuotaResetConfirmation('');
+                          setResellerQuotaResetDialog({ mode: 'reset' });
+                        }}
+                        className="h-10 px-4 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {t('Continuer vers la confirmation du reset', 'Continue to reset confirmation')}
+                      </button>
+                    )}
+
+                    {resellerQuotaResetPreview.rollback_backups.length > 0 && (
+                      <div className="border-t border-neutral-200 pt-3 space-y-2">
+                        <div className="text-xs font-semibold text-neutral-700">
+                          {t('Sauvegardes restaurables (sans nouveaux mouvements) :', 'Restorable backups (if no new balance movements):')}
+                        </div>
+                        {resellerQuotaResetPreview.rollback_backups.map((backup) => (
+                          <div key={backup.backup_id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="text-neutral-600">
+                              {formatDateTime(backup.created_at, lang)} · {backup.accounts_count} {t('comptes', 'accounts')} ·{' '}
+                              {formatGb(backup.available_gb_before)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={runningResellerQuotaReset}
+                              onClick={() => {
+                                setResellerQuotaResetConfirmation('');
+                                setResellerQuotaResetDialog({ mode: 'rollback', backupId: backup.backup_id });
+                              }}
+                              className="h-8 px-3 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-[#0A0A0A] cursor-pointer disabled:opacity-50"
+                            >
+                              {t('Préparer restauration', 'Prepare rollback')}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {resellerQuotaResetResult && (
+                  <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-700">
+                    {resellerQuotaResetResult.reset_accounts} {t('compte(s) remis à zéro', 'account(s) reset')} ·{' '}
+                    {formatGb(resellerQuotaResetResult.available_gb_zeroed)} · {t('grand livre inchangé', 'ledger unchanged')}
+                    {resellerQuotaResetResult.backup_id && (
+                      <span className="block mt-1 font-mono text-neutral-500">
+                        {t('Sauvegarde de retour arrière :', 'Rollback backup:')} {resellerQuotaResetResult.backup_id}
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -2717,6 +3049,93 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
                   </div>
                 )}
               </div>
+
+              <div className="lg:col-span-3 border border-red-200 rounded-lg bg-white p-5 space-y-4">
+                <div>
+                  <h3 className="text-sm font-bold text-red-800">{t('Zone de danger · supprimer les clients iPhone', 'Danger zone · delete iPhone clients')}</h3>
+                  <p className="text-xs text-neutral-600 mt-1">
+                    {t(
+                      'L’aperçu est sans effet. La confirmation supprime uniquement les fiches client iPhone NPV et leurs comptes SSH explicitement liés. Les comptes revendeurs/distributeurs, soldes, grand livre, paramètres du panel, modèles et forfaits sont conservés. Les comptes SSH non liés aux fiches NPV ne sont jamais recherchés ni supprimés.',
+                      'Preview is read-only. Confirmation deletes only iPhone NPV client records and their explicitly linked SSH accounts. Reseller/distributor accounts, balances, ledger, panel settings, templates and packages are preserved. SSH accounts not linked to NPV records are never searched or deleted.'
+                    )}
+                  </p>
+                </div>
+
+                {clientPurgeError && (
+                  <div className="px-3.5 py-2.5 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-800">
+                    {clientPurgeError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={loadingClientPurgePreview || runningClientPurge}
+                    onClick={() => void handlePreviewClientPurge()}
+                    className="h-10 px-4 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-[#0A0A0A] cursor-pointer disabled:opacity-50"
+                  >
+                    {loadingClientPurgePreview
+                      ? t('Préparation de l’aperçu…', 'Preparing preview…')
+                      : t('Prévisualiser la suppression', 'Preview deletion')}
+                  </button>
+                  {clientPurgePreview && clientPurgePreview.client_count > 0 && (
+                    <button
+                      type="button"
+                      disabled={runningClientPurge || loadingClientPurgePreview}
+                      onClick={() => setShowClientPurgeConfirmation(true)}
+                      className="h-10 px-4 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {t('Continuer vers la confirmation', 'Continue to confirmation')}
+                    </button>
+                  )}
+                </div>
+
+                {clientPurgePreview && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-2 text-xs">
+                    <div className="font-semibold text-amber-950">
+                      {t('Aperçu sans suppression :', 'Read-only preview:')} {clientPurgePreview.client_count}{' '}
+                      {t('fiche(s) client iPhone', 'iPhone client record(s)')}
+                    </div>
+                    <div className="text-amber-900">
+                      {clientPurgePreview.linked_remote_accounts} {t('compte(s) SSH lié(s)', 'linked SSH account(s)')} ·{' '}
+                      {clientPurgePreview.vendor_panel_accounts} {t('sur panel vendeur', 'on vendor panels')} ·{' '}
+                      {clientPurgePreview.missing_remote_ids} {t('sans identifiant distant', 'without a remote ID')}
+                    </div>
+                    <div className="text-amber-900">
+                      {t(
+                        'Aucun autre compte SSH ne sera touché. Les fiches dont la suppression distante échoue seront gardées pour reprise.',
+                        'No other SSH accounts will be touched. Records whose remote deletion fails will be kept for retry.'
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {clientPurgeResult && (
+                  <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 space-y-2 text-xs">
+                    <div className="font-semibold text-[#0A0A0A]">
+                      {clientPurgeResult.deleted_records} {t('fiche(s) supprimée(s)', 'record(s) deleted')} ·{' '}
+                      {clientPurgeResult.deleted_remote_accounts} {t('compte(s) distant(s) supprimé(s)', 'remote account(s) deleted')} ·{' '}
+                      {clientPurgeResult.failed} {t('échec(s)', 'failure(s)')} · {clientPurgeResult.remaining_clients}{' '}
+                      {t('fiche(s) restante(s)', 'record(s) remaining')}
+                    </div>
+                    {clientPurgeResult.items.filter((item) => item.status === 'failed').map((item) => (
+                      <div key={item.username} className="text-red-800">
+                        <span className="font-mono font-semibold">{item.username}</span>: {item.message}
+                      </div>
+                    ))}
+                    {clientPurgeResult.failed > 0 && (
+                      <button
+                        type="button"
+                        disabled={loadingClientPurgePreview || runningClientPurge}
+                        onClick={() => void handlePreviewClientPurge()}
+                        className="h-9 px-3 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-[#0A0A0A] cursor-pointer disabled:opacity-50"
+                      >
+                        {t('Prévisualiser les fiches restantes', 'Preview remaining records')}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </>
@@ -3666,6 +4085,134 @@ export function IphoneNpvAdminPanel({ lang, onNotice, onUnauthorized }: Props) {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {resellerQuotaResetDialog && (
+        <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
+          <form
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleRunResellerQuotaReset();
+            }}
+            className="w-full max-w-lg bg-white border border-amber-300 rounded-xl p-5 space-y-4 shadow-2xl"
+          >
+            <h3 className="text-base font-bold text-amber-900">
+              {resellerQuotaResetDialog.mode === 'reset'
+                ? t('Confirmer le reset des soldes disponibles', 'Confirm available balance reset')
+                : t('Confirmer le retour arrière', 'Confirm rollback')}
+            </h3>
+            <p className="text-sm text-neutral-700">
+              {resellerQuotaResetDialog.mode === 'reset'
+                ? t(
+                    `Le reset ramènera à zéro le solde disponible de ${resellerQuotaResetPreview?.accounts_to_reset || 0} compte(s), en ajustant uniquement leur crédit au montant alloué. Une sauvegarde réversible sera créée. Aucun solde alloué ni mouvement de grand livre ne sera modifié.`,
+                    `This will zero the available balance of ${resellerQuotaResetPreview?.accounts_to_reset || 0} account(s), changing only credited quota to the already allocated amount. A reversible backup will be created. Allocated balances and ledger entries will not change.`
+                  )
+                : t(
+                    'La restauration remettra les anciens crédits uniquement si les soldes crédités et alloués sont encore ceux du reset. Si un compte a reçu un nouveau mouvement, toute la restauration sera refusée afin de ne pas l’écraser.',
+                    'Rollback restores the previous credits only if credited and allocated balances still match the reset snapshot. If any account has new balance activity, the entire rollback is refused to avoid overwriting it.'
+                  )}
+            </p>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-neutral-800">
+                {resellerQuotaResetDialog.mode === 'reset'
+                  ? t('Tapez exactement SUPPRIMER pour continuer', 'Type exactly SUPPRIMER to continue')
+                  : t('Tapez exactement RESTAURER pour continuer', 'Type exactly RESTAURER to continue')}
+              </span>
+              <input
+                autoFocus
+                value={resellerQuotaResetConfirmation}
+                onChange={(event) => setResellerQuotaResetConfirmation(event.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full h-11 px-3 rounded-lg border border-amber-300 bg-white font-mono text-sm tracking-wider focus:outline-none focus:border-amber-800"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={runningResellerQuotaReset}
+                onClick={() => {
+                  setResellerQuotaResetDialog(null);
+                  setResellerQuotaResetConfirmation('');
+                }}
+                className="h-10 px-4 rounded-lg border border-neutral-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {t('Annuler', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  runningResellerQuotaReset ||
+                  resellerQuotaResetConfirmation !== (resellerQuotaResetDialog.mode === 'reset' ? 'SUPPRIMER' : 'RESTAURER')
+                }
+                className="h-10 px-4 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {runningResellerQuotaReset
+                  ? t('Traitement…', 'Working…')
+                  : resellerQuotaResetDialog.mode === 'reset'
+                    ? t('Confirmer le reset', 'Confirm reset')
+                    : t('Restaurer les soldes', 'Restore balances')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showClientPurgeConfirmation && clientPurgePreview && (
+        <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
+          <form
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleRunClientPurge();
+            }}
+            className="w-full max-w-lg bg-white border border-red-200 rounded-xl p-5 space-y-4 shadow-2xl"
+          >
+            <h3 className="text-base font-bold text-red-800">
+              {t('Confirmation définitive', 'Permanent deletion confirmation')}
+            </h3>
+            <p className="text-sm text-neutral-700">
+              {t(
+                `Cette opération supprimera ${clientPurgePreview.client_count} fiche(s) client iPhone et jusqu’à ${clientPurgePreview.linked_remote_accounts} compte(s) SSH explicitement liés. Les fiches en échec resteront présentes. Les revendeurs, distributeurs, soldes, grand livre, paramètres et forfaits ne seront pas modifiés.`,
+                `This will delete ${clientPurgePreview.client_count} iPhone client record(s) and up to ${clientPurgePreview.linked_remote_accounts} explicitly linked SSH account(s). Failed records will remain. Resellers, distributors, balances, ledger, settings and packages will not be changed.`
+              )}
+            </p>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-neutral-800">
+                {t('Tapez exactement SUPPRIMER pour continuer', 'Type exactly SUPPRIMER to continue')}
+              </span>
+              <input
+                autoFocus
+                value={clientPurgeConfirmation}
+                onChange={(event) => setClientPurgeConfirmation(event.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full h-11 px-3 rounded-lg border border-red-300 bg-white font-mono text-sm tracking-wider focus:outline-none focus:border-red-700"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={runningClientPurge}
+                onClick={() => {
+                  setShowClientPurgeConfirmation(false);
+                  setClientPurgeConfirmation('');
+                }}
+                className="h-10 px-4 rounded-lg border border-neutral-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {t('Annuler', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={runningClientPurge || clientPurgeConfirmation !== 'SUPPRIMER'}
+                className="h-10 px-4 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {runningClientPurge ? t('Suppression…', 'Deleting…') : t('Supprimer les clients', 'Delete clients')}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

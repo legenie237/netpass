@@ -43,6 +43,10 @@ Sur le VPS, réglez `SITE_URL` (adresse https) pour que les vendeurs puissent ac
 
 Pour migrer les clients iPhone NPV, configurez temporairement les variables `IPHONE_MIGRATION_SOURCE_PANEL_*` sur le serveur; le panel destination reste celui configuré dans **Admin → iPhone NPV → Panel SSH**. Dans l’onglet Panel SSH, faites d’abord l’aperçu puis confirmez la migration. Les deux panels doivent exposer l’API compatible `/api/ssh/accounts`; la destination doit aussi accepter la création de comptes par cette API. L’aperçu ne crée pas de compte de test, donc la compatibilité d’écriture n’est vérifiée qu’au cours de la migration, avec arrêt compte par compte en cas d’erreur. Seuls les comptes rattachés au panel central sont pris en charge; les comptes des panels vendeurs distincts, les collisions et les comptes dont le mot de passe n’est pas renvoyé par la source sont bloqués. Les comptes source ne sont jamais supprimés. Après vérification en staging et bascule, retirez les variables source et redémarrez l’application. Les compteurs de consommation ne peuvent pas être importés par cette API, mais les quotas individuels et expirations sont vérifiés sur la destination.
 
+Dans **Admin → iPhone NPV → Panel SSH**, la zone de danger permet aussi de prévisualiser puis de supprimer les fiches client iPhone NPV et leurs seuls comptes SSH liés; les revendeurs/distributeurs, soldes, grand livre, paramètres et forfaits restent intacts. Chaque suppression exige de saisir `SUPPRIMER`; les suppressions distantes échouées gardent leur fiche pour une nouvelle tentative.
+
+Dans **Admin → iPhone NPV → Comptes & Go**, le reset des soldes disponibles propose un aperçu puis exige `SUPPRIMER`. Il ramène le crédit des comptes concernés à leur quota déjà alloué, sans toucher aux allocations ni ajouter de mouvement au grand livre. Une sauvegarde dédiée est gardée; le retour arrière exige `RESTAURER` et est refusé si des soldes ont changé depuis le reset. Les lignes déjà à zéro ou incohérentes ne sont pas augmentées ni corrigées automatiquement.
+
 ## Vérifier le code
 
 ```bash

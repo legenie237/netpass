@@ -159,11 +159,28 @@ interface IphoneNpvStore {
   panel: IphonePanelConfig;
   vendor_panels: Record<string, IphoneVendorPanelRecord>;
   panel_migrations: Record<string, IphonePanelMigrationRecord>;
+  quota_reset_backups: Record<string, IphoneQuotaResetBackup>;
   templates: Record<string, IphoneNpvTemplate>;
   packages: Record<string, IphonePackagePreset>;
   resellers: Record<string, IphoneResellerAccount>;
   clients: Record<string, IphoneClientRecord>;
   ledger: IphoneLedgerEntry[];
+}
+
+interface IphoneQuotaResetBackup {
+  id: string;
+  created_at: number;
+  entries: Record<
+    string,
+    {
+      credited_gb_before: number;
+      credited_gb_after: number;
+      allocated_gb: number;
+      updated_at_after: number;
+      ledger_fingerprint: string;
+    }
+  >;
+  rolled_back_at?: number;
 }
 
 interface IphonePanelMigrationRecord {
@@ -664,6 +681,7 @@ function createInitialStore(): IphoneNpvStore {
     },
     vendor_panels: {},
     panel_migrations: {},
+    quota_reset_backups: {},
     templates: {
       [defaultTemplateId]: {
         id: defaultTemplateId,
@@ -796,9 +814,59 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     }
   >();
   const panelMigrationsInFlight = new Set<string>();
+  const clientPurgePreviews = new Map<
+    string,
+    {
+      created_at: number;
+      clients_fingerprint: string;
+      client_ids: string[];
+      client_count: number;
+      linked_remote_accounts: number;
+      vendor_panel_accounts: number;
+      missing_remote_ids: number;
+    }
+  >();
+  let clientPurgeInFlight = false;
+  const resellerQuotaResetPreviews = new Map<
+    string,
+    {
+      created_at: number;
+      balances_fingerprint: string;
+      reseller_count: number;
+      accounts_to_reset: number;
+      already_zero: number;
+      inconsistent_accounts: number;
+      invalid_accounts: number;
+      available_gb_to_reset: number;
+    }
+  >();
   const panelRequestContext = new AsyncLocalStorage<{ ownerLogin: string; panel: IphonePanelConfig }>();
   const PANEL_MIGRATION_PREVIEW_TTL_MS = 60 * 60_000;
   const PANEL_MIGRATION_BATCH_SIZE = 2;
+  const CLIENT_PURGE_PREVIEW_TTL_MS = 10 * 60_000;
+  const RESELLER_QUOTA_RESET_PREVIEW_TTL_MS = 10 * 60_000;
+
+  function getClientPurgeFingerprint(st: IphoneNpvStore, clientIds: string[]): string {
+    const snapshot = [...clientIds]
+      .sort()
+      .map((id) => [id, st.clients[id] || null]);
+    return crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  }
+
+  function getResellerBalancesFingerprint(st: IphoneNpvStore): string {
+    const snapshot = Object.keys(st.resellers)
+      .sort()
+      .map((login) => {
+        const reseller = st.resellers[login];
+        return [login, reseller.credited_gb, reseller.allocated_gb];
+      });
+    return crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  }
+
+  function getResellerLedgerFingerprint(st: IphoneNpvStore, login: string): string {
+    const snapshot = st.ledger.filter((entry) => entry.reseller_login === login);
+    return crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  }
 
   function resolveSafeNpvtPath(storedFile: string): string | null {
     const clean = path.basename(String(storedFile || '').trim());
@@ -857,10 +925,12 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
         const now = Math.floor(Date.now() / 1000);
         const hasPackages = parsed.packages && typeof parsed.packages === 'object';
         const hasPanelMigrations = parsed.panel_migrations && typeof parsed.panel_migrations === 'object' && !Array.isArray(parsed.panel_migrations);
+        const hasQuotaResetBackups =
+          parsed.quota_reset_backups && typeof parsed.quota_reset_backups === 'object' && !Array.isArray(parsed.quota_reset_backups);
         const vendorPanels: Record<string, IphoneVendorPanelRecord> = {};
         const clients: Record<string, IphoneClientRecord> =
           parsed.clients && typeof parsed.clients === 'object' ? parsed.clients : {};
-        let needsMigrationSave = !hasPackages || !hasPanelMigrations;
+        let needsMigrationSave = !hasPackages || !hasPanelMigrations || !hasQuotaResetBackups;
 
         if (parsed.vendor_panels && typeof parsed.vendor_panels === 'object' && !Array.isArray(parsed.vendor_panels)) {
           for (const [rawLogin, rawRecord] of Object.entries(parsed.vendor_panels)) {
@@ -887,6 +957,7 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
           panel: { ...init.panel, ...(parsed.panel || {}) },
           vendor_panels: vendorPanels,
           panel_migrations: hasPanelMigrations ? parsed.panel_migrations : {},
+          quota_reset_backups: hasQuotaResetBackups ? parsed.quota_reset_backups : {},
           templates: parsed.templates && typeof parsed.templates === 'object' ? parsed.templates : init.templates,
           packages: hasPackages ? parsed.packages : createDefaultPackages(now),
           resellers: parsed.resellers && typeof parsed.resellers === 'object' ? parsed.resellers : {},
@@ -2070,6 +2141,9 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     if (panelMigrationsInFlight.size > 0) {
       return res.status(409).json({ error: 'Cette migration est déjà en cours.' });
     }
+    if (clientPurgeInFlight) {
+      return res.status(409).json({ error: 'La suppression groupée des clients iPhone est en cours.' });
+    }
 
     panelMigrationsInFlight.add('active');
     try {
@@ -2712,6 +2786,183 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     return res.json({ ok: true, reseller: getResellerStats(st, login) });
   });
 
+  router.get('/admin/resellers/available-quota-reset/preview', deps.requireAuth, requireSuperAdmin, (_req, res) => {
+    const st = loadStore();
+    const now = Date.now();
+    for (const [id, preview] of resellerQuotaResetPreviews) {
+      if (now - preview.created_at > RESELLER_QUOTA_RESET_PREVIEW_TTL_MS) resellerQuotaResetPreviews.delete(id);
+    }
+
+    const portalAccounts = deps.listPortalResellers();
+    const accountBreakdown = Object.keys(st.resellers)
+      .sort()
+      .map((login) => {
+        const reseller = st.resellers[login];
+        const credited = Number(reseller.credited_gb);
+        const allocated = Number(reseller.allocated_gb);
+        const invalid = !Number.isFinite(credited) || !Number.isFinite(allocated) || credited < 0 || allocated < 0;
+        const available = invalid ? 0 : Math.max(0, roundGb(credited - allocated));
+        const inconsistent = !invalid && credited + 0.001 < allocated;
+        return {
+          login,
+          account_kind: portalAccounts.find((account) => sanitizeLogin(account.login) === login)?.account_kind || 'reseller',
+          credited_gb: Number.isFinite(credited) ? roundGb(credited) : null,
+          allocated_gb: Number.isFinite(allocated) ? roundGb(allocated) : null,
+          available_gb: available,
+          action: invalid ? 'blocked' : available > 0 ? 'reset' : 'already_zero',
+          inconsistent,
+        };
+      });
+    const accountsToReset = accountBreakdown.filter((account) => account.action === 'reset');
+    const previewId = crypto.randomBytes(24).toString('hex');
+    const preview = {
+      created_at: now,
+      balances_fingerprint: getResellerBalancesFingerprint(st),
+      reseller_count: accountBreakdown.length,
+      accounts_to_reset: accountsToReset.length,
+      already_zero: accountBreakdown.filter((account) => account.action === 'already_zero').length,
+      inconsistent_accounts: accountBreakdown.filter((account) => account.inconsistent).length,
+      invalid_accounts: accountBreakdown.filter((account) => account.action === 'blocked').length,
+      available_gb_to_reset: roundGb(accountsToReset.reduce((sum, account) => sum + account.available_gb, 0)),
+    };
+    resellerQuotaResetPreviews.set(previewId, preview);
+
+    const rollbackBackups = Object.values(st.quota_reset_backups)
+      .filter((backup) => !backup.rolled_back_at)
+      .sort((left, right) => right.created_at - left.created_at)
+      .map((backup) => ({
+        backup_id: backup.id,
+        created_at: backup.created_at,
+        accounts_count: Object.keys(backup.entries).length,
+        available_gb_before: roundGb(
+          Object.values(backup.entries).reduce((sum, entry) => sum + Math.max(0, entry.credited_gb_before - entry.allocated_gb), 0)
+        ),
+      }));
+
+    return res.json({
+      dry_run: true,
+      preview_id: previewId,
+      reseller_count: preview.reseller_count,
+      accounts_to_reset: preview.accounts_to_reset,
+      already_zero: preview.already_zero,
+      inconsistent_accounts: preview.inconsistent_accounts,
+      invalid_accounts: preview.invalid_accounts,
+      available_gb_to_reset: preview.available_gb_to_reset,
+      accounts: accountBreakdown,
+      rollback_backups: rollbackBackups,
+      warning: 'Le reset ne modifie que credited_gb des comptes ayant un solde disponible positif. Les allocations et le grand livre restent inchangés. Les lignes incohérentes dont le crédit est inférieur à l’allocation sont déjà à zéro et ne seront pas ajustées.',
+    });
+  });
+
+  router.post('/admin/resellers/available-quota-reset', deps.requireAuth, requireSuperAdmin, (req, res) => {
+    if (req.body?.confirmation !== 'SUPPRIMER') {
+      return res.status(400).json({ error: 'Saisissez exactement SUPPRIMER pour confirmer.' });
+    }
+    const previewId = String(req.body?.preview_id || '');
+    const preview = resellerQuotaResetPreviews.get(previewId);
+    if (
+      !/^[a-f0-9]{48}$/.test(previewId) ||
+      !preview ||
+      Date.now() - preview.created_at > RESELLER_QUOTA_RESET_PREVIEW_TTL_MS
+    ) {
+      resellerQuotaResetPreviews.delete(previewId);
+      return res.status(410).json({ error: 'Aperçu absent ou expiré. Relancez la prévisualisation.' });
+    }
+
+    const st = loadStore();
+    if (getResellerBalancesFingerprint(st) !== preview.balances_fingerprint) {
+      resellerQuotaResetPreviews.delete(previewId);
+      return res.status(409).json({ error: 'Les soldes ont changé depuis l’aperçu. Relancez la prévisualisation.' });
+    }
+    if (preview.invalid_accounts > 0) {
+      resellerQuotaResetPreviews.delete(previewId);
+      return res.status(409).json({ error: 'Certaines lignes ont des quotas invalides. Corrigez-les avant le reset; aucun solde n’a été modifié.' });
+    }
+
+    resellerQuotaResetPreviews.delete(previewId);
+    const entries: IphoneQuotaResetBackup['entries'] = {};
+    const resetAt = Math.floor(Date.now() / 1000);
+    for (const [login, reseller] of Object.entries(st.resellers)) {
+      const credited = Number(reseller.credited_gb);
+      const allocated = Number(reseller.allocated_gb);
+      const available = Math.max(0, roundGb(credited - allocated));
+      if (available > 0) {
+        entries[login] = {
+          credited_gb_before: credited,
+          credited_gb_after: roundGb(allocated),
+          allocated_gb: allocated,
+          updated_at_after: resetAt,
+          ledger_fingerprint: getResellerLedgerFingerprint(st, login),
+        };
+      }
+    }
+
+    let backupId: string | null = null;
+    if (Object.keys(entries).length > 0) {
+      backupId = crypto.randomBytes(24).toString('hex');
+      st.quota_reset_backups[backupId] = {
+        id: backupId,
+        created_at: Math.floor(Date.now() / 1000),
+        entries,
+      };
+      for (const [login, entry] of Object.entries(entries)) {
+        st.resellers[login].credited_gb = entry.credited_gb_after;
+        st.resellers[login].updated_at = entry.updated_at_after;
+      }
+      saveStore(st);
+    }
+
+    return res.json({
+      ok: true,
+      reset_accounts: Object.keys(entries).length,
+      already_zero: preview.already_zero,
+      inconsistent_accounts: preview.inconsistent_accounts,
+      invalid_accounts: preview.invalid_accounts,
+      available_gb_zeroed: preview.available_gb_to_reset,
+      backup_id: backupId,
+      ledger_changed: false,
+    });
+  });
+
+  router.post('/admin/resellers/available-quota-reset/rollback', deps.requireAuth, requireSuperAdmin, (req, res) => {
+    if (req.body?.confirmation !== 'RESTAURER') {
+      return res.status(400).json({ error: 'Saisissez exactement RESTAURER pour confirmer.' });
+    }
+    const backupId = String(req.body?.backup_id || '');
+    const st = loadStore();
+    const backup = st.quota_reset_backups[backupId];
+    if (!/^[a-f0-9]{48}$/.test(backupId) || !backup || backup.rolled_back_at) {
+      return res.status(404).json({ error: 'Sauvegarde de reset absente ou déjà restaurée.' });
+    }
+
+    for (const [login, entry] of Object.entries(backup.entries)) {
+      const reseller = st.resellers[login];
+      if (
+        !reseller ||
+        Math.abs(Number(reseller.credited_gb) - entry.credited_gb_after) > 0.001 ||
+        Math.abs(Number(reseller.allocated_gb) - entry.allocated_gb) > 0.001 ||
+        reseller.updated_at !== entry.updated_at_after ||
+        getResellerLedgerFingerprint(st, login) !== entry.ledger_fingerprint
+      ) {
+        return res.status(409).json({
+          error: `Le compte @${login} a changé depuis le reset. Aucun solde n’a été restauré afin de ne pas écraser de nouveaux mouvements.`,
+        });
+      }
+    }
+
+    for (const [login, entry] of Object.entries(backup.entries)) {
+      st.resellers[login].credited_gb = entry.credited_gb_before;
+      st.resellers[login].updated_at = Math.floor(Date.now() / 1000);
+    }
+    backup.rolled_back_at = Math.floor(Date.now() / 1000);
+    saveStore(st);
+    return res.json({
+      ok: true,
+      restored_accounts: Object.keys(backup.entries).length,
+      ledger_changed: false,
+    });
+  });
+
   router.post('/admin/resellers/:login/adjust-gb', deps.requireAuth, requireSuperAdmin, (req, res) => {
     const st = loadStore();
     const session = (req as any).session;
@@ -2762,6 +3013,168 @@ export function createIphoneNpvModule(deps: IphoneNpvRouterDeps) {
     });
     saveStore(st);
     return res.json({ ok: true, reseller: getResellerStats(st, login) });
+  });
+
+  router.get('/admin/clients/purge/preview', deps.requireAuth, requireSuperAdmin, (_req, res) => {
+    const st = loadStore();
+    const now = Date.now();
+    for (const [id, preview] of clientPurgePreviews) {
+      if (now - preview.created_at > CLIENT_PURGE_PREVIEW_TTL_MS) clientPurgePreviews.delete(id);
+    }
+
+    const clientIds = Object.keys(st.clients).sort();
+    const clients = clientIds.map((id) => st.clients[id]);
+    const previewId = crypto.randomBytes(24).toString('hex');
+    const preview = {
+      created_at: now,
+      clients_fingerprint: getClientPurgeFingerprint(st, clientIds),
+      client_ids: clientIds,
+      client_count: clients.length,
+      linked_remote_accounts: clients.filter((client) => Boolean(client.remote_id)).length,
+      vendor_panel_accounts: clients.filter((client) => Boolean(sanitizeLogin(client.panel_owner_login) && client.remote_id)).length,
+      missing_remote_ids: clients.filter((client) => !client.remote_id).length,
+    };
+    clientPurgePreviews.set(previewId, preview);
+
+    return res.json({
+      dry_run: true,
+      preview_id: previewId,
+      client_count: preview.client_count,
+      linked_remote_accounts: preview.linked_remote_accounts,
+      vendor_panel_accounts: preview.vendor_panel_accounts,
+      missing_remote_ids: preview.missing_remote_ids,
+      preserves: {
+        reseller_and_distributor_accounts: true,
+        balances: true,
+        ledger: true,
+        panel_settings_and_credentials: true,
+        packages_and_templates: true,
+      },
+    });
+  });
+
+  router.post('/admin/clients/purge', deps.requireAuth, requireSuperAdmin, async (req, res) => {
+    if (req.body?.confirmation !== 'SUPPRIMER') {
+      return res.status(400).json({ error: 'Saisissez exactement SUPPRIMER pour confirmer.' });
+    }
+    const previewId = String(req.body?.preview_id || '');
+    const preview = clientPurgePreviews.get(previewId);
+    if (
+      !/^[a-f0-9]{48}$/.test(previewId) ||
+      !preview ||
+      Date.now() - preview.created_at > CLIENT_PURGE_PREVIEW_TTL_MS
+    ) {
+      clientPurgePreviews.delete(previewId);
+      return res.status(410).json({ error: 'Aperçu absent ou expiré. Relancez la prévisualisation.' });
+    }
+    if (clientPurgeInFlight || panelMigrationsInFlight.size > 0) {
+      return res.status(409).json({ error: 'Une suppression des clients iPhone est déjà en cours.' });
+    }
+
+    clientPurgeInFlight = true;
+    clientPurgePreviews.delete(previewId);
+    try {
+      const initialStore = loadStore();
+      if (
+        getClientPurgeFingerprint(initialStore, preview.client_ids) !== preview.clients_fingerprint ||
+        Object.keys(initialStore.clients).length !== preview.client_count
+      ) {
+        return res.status(409).json({ error: 'La liste des clients a changé depuis l’aperçu. Relancez la prévisualisation.' });
+      }
+
+      const items: Array<{ username: string; status: 'deleted' | 'failed'; message: string }> = [];
+      const clientFingerprints = new Map(
+        preview.client_ids.map((clientId) => [clientId, getClientPurgeFingerprint(initialStore, [clientId])])
+      );
+      let deletedRecords = 0;
+      let deletedRemoteAccounts = 0;
+
+      for (const clientId of preview.client_ids) {
+        const client = initialStore.clients[clientId];
+        if (!client) continue;
+
+        try {
+          let remoteDeleted = false;
+          if (client.remote_id) {
+            const currentStore = loadStore();
+            const currentClient = currentStore.clients[clientId];
+            if (
+              !currentClient ||
+              getClientPurgeFingerprint(currentStore, [clientId]) !== clientFingerprints.get(clientId)
+            ) {
+              items.push({
+                username: client.username,
+                status: 'failed',
+                message: 'La fiche a changé pendant l’opération; elle a été conservée.',
+              });
+              continue;
+            }
+
+            const deleteRemoteAccount = async () => {
+              try {
+                await panelRequest(currentStore, 'DELETE', `/api/ssh/accounts/${encodeURIComponent(client.remote_id!)}`);
+              } catch (error: any) {
+                if (error?.status !== 404) throw error;
+              }
+              invalidateRemoteCache();
+            };
+            const panelOwner = sanitizeLogin(client.panel_owner_login);
+            if (panelOwner) {
+              const vendorPanel = currentStore.vendor_panels[panelOwner];
+              if (!vendorPanel?.enabled) throw new Error('Vendor panel unavailable');
+              await panelRequestContext.run(
+                { ownerLogin: panelOwner, panel: vendorPanel.panel },
+                deleteRemoteAccount
+              );
+            } else {
+              await deleteRemoteAccount();
+            }
+            remoteDeleted = true;
+          }
+
+          const currentStore = loadStore();
+          if (
+            !currentStore.clients[clientId] ||
+            getClientPurgeFingerprint(currentStore, [clientId]) !== clientFingerprints.get(clientId)
+          ) {
+            items.push({
+              username: client.username,
+              status: 'failed',
+              message: 'La suppression distante a été confirmée, mais la fiche a changé; vérifiez-la manuellement.',
+            });
+            continue;
+          }
+
+          delete currentStore.clients[clientId];
+          saveStore(currentStore);
+          deletedRecords += 1;
+          if (remoteDeleted) deletedRemoteAccounts += 1;
+          items.push({
+            username: client.username,
+            status: 'deleted',
+            message: remoteDeleted ? 'Compte distant supprimé ou déjà absent; fiche NPV supprimée.' : 'Fiche NPV supprimée; aucun identifiant distant enregistré.',
+          });
+        } catch {
+          items.push({
+            username: client.username,
+            status: 'failed',
+            message: 'Suppression distante non confirmée; la fiche a été conservée pour vérification ou nouvelle tentative.',
+          });
+        }
+      }
+
+      const failed = items.filter((item) => item.status === 'failed').length;
+      return res.json({
+        ok: failed === 0,
+        deleted_records: deletedRecords,
+        deleted_remote_accounts: deletedRemoteAccounts,
+        failed,
+        remaining_clients: Object.keys(loadStore().clients).length,
+        items,
+      });
+    } finally {
+      clientPurgeInFlight = false;
+    }
   });
 
   // Reassign client owner (Admin tool)
