@@ -47,6 +47,7 @@ export interface PortalMe {
   apps?: {
     android?: AppDownloadInfo;
     windows?: AppDownloadInfo;
+    linux?: AppDownloadInfo;
   };
   guide?: {
     url: string;
@@ -98,6 +99,7 @@ export interface ShopCatalog {
   apps: {
     android: AppDownloadInfo;
     windows: AppDownloadInfo;
+    linux?: AppDownloadInfo;
   };
   guide: {
     url: string;

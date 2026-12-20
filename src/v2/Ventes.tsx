@@ -1,6 +1,6 @@
 // Ventes et codes : recherche, filtres, détail d'un code avec les appareils connectés
 import React, { useEffect, useRef, useState } from 'react';
-import { api, copier, fcfa, heure, lienWhatsApp } from './api';
+import { api, copier, fcfa, heure, lienWhatsApp, texteApplis } from './api';
 import { Alert, Button, Card, Chip, Empty, Icon, Sheet, Spinner, inputCls, statutVente } from './ui';
 
 export interface Vente {
@@ -171,7 +171,7 @@ export function DetailVente({ v, onClose, showGain }: { v: Vente | null; onClose
               <Icon name="copy" size={18} />
               {copie ? 'Copié' : 'Copier'}
             </Button>
-            <a href={lienWhatsApp(`Votre code Netpass (${v.plan_name}) : ${v.code}`)} target="_blank" rel="noreferrer" className="min-h-12 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 bg-[#16a34a] text-white">
+            <a href={lienWhatsApp(`Votre code Netpass (${v.plan_name}) : ${v.code}` + texteApplis())} target="_blank" rel="noreferrer" className="min-h-12 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 bg-[#16a34a] text-white">
               <Icon name="share" size={18} /> WhatsApp
             </a>
           </div>

@@ -34,21 +34,43 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
           </span>
         </span>
       </Card>
-      {me.role === 'vendor' || me.role === 'admin' ? <Ligne icon="wallet" titre="Ma commission par forfait" sous="Ce que vous gagnez sur chaque vente de vos distributeurs" onClick={() => setCommission(true)} /> : null}
-      {go ? <Ligne icon="search" titre="Vérifier ou recharger un code" sous="Voir ce qu’il reste sur un code et le recharger" onClick={() => go('vendre:recharger')} /> : null}
-      {me.role === 'reseller' ? (
-        <Ligne
-          icon="phone"
-          titre="Mes numéros de paiement"
-          sous={[me.phones?.mtn && `MTN ${me.phones.mtn}`, me.phones?.orange && `Orange ${me.phones.orange}`].filter(Boolean).join(' · ') || 'Aucun numéro enregistré'}
-          onClick={() => setNumeros(true)}
-        />
-      ) : null}
-      {outils.map((o) => (
-        <Ligne key={o.id} icon={ICONE[o.id]} titre={o.titre} sous={o.sous} onClick={() => setOutil(o)} />
-      ))}
+      {(() => {
+        // 15/12 : outils rangés en groupes, comme dans les réglages d'un téléphone
+        const o = (id: string) => outils.find((x) => x.id === id);
+        const ligneOutil = (id: string) => {
+          const x = o(id);
+          return x ? <Ligne key={x.id} icon={ICONE[x.id]} titre={COURT[x.id]?.[0] || x.titre} sous={COURT[x.id]?.[1] ?? x.sous} onClick={() => setOutil(x)} /> : null;
+        };
+        const vendre = [
+          go ? <Ligne key="code" icon="search" titre="Vérifier ou recharger un code" onClick={() => go('vendre:recharger')} /> : null,
+          me.role === 'reseller' ? (
+            <Ligne
+              key="num"
+              icon="phone"
+              titre="Mes numéros de paiement"
+              sous={[me.phones?.mtn && `MTN ${me.phones.mtn}`, me.phones?.orange && `Orange ${me.phones.orange}`].filter(Boolean).join(' · ') || 'Aucun numéro enregistré'}
+              onClick={() => setNumeros(true)}
+            />
+          ) : null,
+          ligneOutil('bot'),
+        ];
+        const argent = [
+          go && (me.promoted || me.retirable) && me.role === 'reseller' ? <Ligne key="monargent" icon="wallet" titre="Mon argent" sous="Mes gains et mes retraits" onClick={() => go('argent')} /> : null,
+          ligneOutil('argent'),
+          me.role === 'vendor' || me.role === 'admin' ? <Ligne key="com" icon="wallet" titre="Ma commission par forfait" sous="Ce que je gagne sur mes distributeurs" onClick={() => setCommission(true)} /> : null,
+        ];
+        const reseau = [ligneOutil('prix'), ligneOutil('mesprix'), ligneOutil('annonces')];
+        const reglages = [ligneOutil('geny'), ligneOutil('cle'), <Ligne key="mdp" icon="gear" titre="Changer mon mot de passe" onClick={() => setMdp(true)} />];
+        return (
+          <>
+            <Groupe titre="Vendre">{vendre}</Groupe>
+            <Groupe titre="Mon argent">{argent}</Groupe>
+            <Groupe titre="Mon réseau">{reseau}</Groupe>
+            <Groupe titre="Réglages">{reglages}</Groupe>
+          </>
+        );
+      })()}
       <ChoixTheme />
-      <Ligne icon="phone" titre="Changer mon mot de passe" onClick={() => setMdp(true)} />
       <Button kind="danger" onClick={sortir} loading={busy} className="mt-2">
         <Icon name="logout" size={18} /> Se déconnecter
       </Button>
@@ -93,16 +115,37 @@ function ChoixTheme() {
 
 const ICONE = { geny: 'gear', bot: 'phone', argent: 'wallet', cle: 'gear', prix: 'list', mesprix: 'wallet', annonces: 'share' } as const;
 
+// Titres plus courts dans Compte (le texte complet reste dans chaque page)
+const COURT: Partial<Record<string, [string, string]>> = {
+  geny: ['Espace API et clé de retrait', 'Compte Geny, webhook, commandes'],
+  cle: ['Espace API et mes clés', 'Clé de vente, clé de retrait, webhook'],
+  bot: ['Bot WhatsApp', 'Brancher mon WhatsApp, forfaits du bot'],
+  argent: ['Argent et retraits', 'Mon compte et les retraits'],
+  prix: ['Prix de mes revendeurs', 'Changer plusieurs prix d’un coup'],
+  annonces: ['Annonces', 'Message à mon réseau'],
+};
+
+function Groupe({ titre, children }: { titre: string; children: React.ReactNode[] }) {
+  const lignes = children.filter(Boolean);
+  if (!lignes.length) return null;
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h2 className="m-0 px-1 pt-1 text-[12px] font-bold tracking-wide text-slate-500 uppercase">{titre}</h2>
+      <div className="np-groupe bg-white rounded-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100">{lignes}</div>
+    </section>
+  );
+}
+
 function Ligne({ icon, titre, sous, onClick }: { icon: 'wallet' | 'gear' | 'phone' | 'list' | 'share' | 'search'; titre: string; sous?: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="text-left bg-white rounded-2xl border border-slate-200 px-4 py-3.5 flex items-center justify-between gap-3 min-h-16">
-      <span className="flex items-center gap-3">
-        <span className="w-10 h-10 rounded-xl bg-teal-100 text-[#0f766e] inline-flex items-center justify-center shrink-0">
-          <Icon name={icon} size={20} />
+    <button type="button" onClick={onClick} className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 min-h-14">
+      <span className="flex items-center gap-3 min-w-0">
+        <span className="w-9 h-9 rounded-xl bg-teal-100 text-[#0f766e] inline-flex items-center justify-center shrink-0">
+          <Icon name={icon} size={19} />
         </span>
-        <span className="flex flex-col">
-          <b className="text-[15px]">{titre}</b>
-          {sous ? <span className="text-[12px] text-slate-500">{sous}</span> : null}
+        <span className="flex flex-col min-w-0">
+          <b className="text-[15px] leading-tight">{titre}</b>
+          {sous ? <span className="text-[12px] text-slate-500 truncate">{sous}</span> : null}
         </span>
       </span>
       <Icon name="chevron" size={18} className="text-slate-400 shrink-0" />

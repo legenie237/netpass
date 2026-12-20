@@ -36,14 +36,14 @@ function base(me: PortalMe) {
   return '/api/v1/reseller/resellers';
 }
 
-export function Reseau({ me, ouvrirAjout, onAjoutOuvert }: { me: PortalMe; ouvrirAjout?: boolean; onAjoutOuvert?: () => void }) {
+export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' }: { me: PortalMe; ouvrirAjout?: boolean; onAjoutOuvert?: () => void; rechercheInitiale?: string }) {
   const estDistrib = me.role === 'reseller';
   const [liste, setListe] = useState<Revendeur[] | null>(null);
   const [err, setErr] = useState('');
-  const [onglet, setOnglet] = useState<'vendeurs' | 'distrib' | 'simples'>(estDistrib ? 'simples' : me.role === 'admin' ? 'vendeurs' : 'distrib');
+  const [onglet, setOnglet] = useState<'vendeurs' | 'distrib' | 'simples'>(estDistrib ? 'simples' : me.role === 'admin' && !rechercheInitiale ? 'vendeurs' : 'distrib');
   const [ajout, setAjout] = useState(false);
   const [choisi, setChoisi] = useState<Revendeur | null>(null);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(rechercheInitiale);
   const [gains, setGains] = useState(false);
   const [classement, setClassement] = useState(false);
   const [limites, setLimites] = useState<Limites | null>(null);
@@ -54,7 +54,7 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert }: { me: PortalMe; ouvri
       const r = await api<{ resellers: Revendeur[]; limites?: Limites | null }>(base(me));
       setLimites(r.limites || null);
       // Au premier chargement, ouvrir l'onglet qui contient quelqu'un
-      if (liste === null && me.role !== 'admin' && !r.resellers.some((x) => x.promoted) && r.resellers.length) setOnglet('simples');
+      if (liste === null && (me.role !== 'admin' || rechercheInitiale) && !r.resellers.some((x) => x.promoted) && r.resellers.length) setOnglet('simples');
       setListe(r.resellers);
     } catch (e: any) {
       setErr(e.message);
@@ -73,7 +73,7 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert }: { me: PortalMe; ouvri
 
   const distribs = (liste || []).filter((r) => r.promoted);
   const simples = (liste || []).filter((r) => !r.promoted);
-  const montres = (estDistrib ? liste || [] : onglet === 'distrib' ? distribs : simples).filter(
+  const montres = (estDistrib || q.trim() ? liste || [] : onglet === 'distrib' ? distribs : simples).filter(
     (r) => !q.trim() || `${r.name} ${r.login} ${r.phone}`.toLowerCase().includes(q.trim().toLowerCase())
   );
 
@@ -91,12 +91,18 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert }: { me: PortalMe; ouvri
         />
       ) : null}
       {onglet === 'vendeurs' ? <Vendeurs /> : (<>
+      <label className="h-12 rounded-xl border border-slate-300 bg-white px-3 flex items-center gap-2 focus-within:border-[#0f766e]">
+        <Icon name="search" size={18} className="text-slate-400 shrink-0" />
+        <input type="search" className="w-full h-full bg-transparent outline-none text-[15px] text-slate-900" placeholder="Chercher un nom ou un numéro" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Chercher dans mon réseau" />
+      </label>
+      {q.trim() && !estDistrib ? <p className="m-0 text-[12px] text-slate-500">Résultats dans tout mon réseau (distributeurs et revendeurs simples).</p> : null}
+      {q.trim() ? null : (<>
       <p className="m-0 text-[13px] text-slate-600">
         {estDistrib
-          ? 'Vos revendeurs paient le forfait au prix que vous fixez. Vous gagnez la différence avec votre prix fournisseur.'
+          ? 'Ils paient le prix que vous fixez. Vous gagnez la différence.'
           : onglet === 'distrib'
-            ? 'Les distributeurs gagnent sur leurs ventes et celles de leurs revendeurs. Vous touchez votre commission sur chaque forfait.'
-            : 'Les revendeurs simples paient juste le forfait. Toute la marge vous revient.'}
+            ? 'Chacun paie le prix que vous lui fixez. Il gagne sur ses revendeurs.'
+            : 'Ils paient juste le forfait. Toute la marge est pour vous.'}
       </p>
       {limites ? (
         <div className="flex gap-2 text-[12px]">
@@ -133,7 +139,7 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert }: { me: PortalMe; ouvri
           <Icon name="chevron" className="text-[#0f766e] shrink-0" />
         </button>
       ) : null}
-      {(liste?.length || 0) > 6 ? <input className={inputCls} type="search" placeholder="Chercher un nom ou un numéro" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Chercher dans mon réseau" /> : null}
+      </>)}
       {err ? <Alert>{err}</Alert> : null}
       {liste === null ? (
         <div className="py-10 flex justify-center">
@@ -141,7 +147,7 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert }: { me: PortalMe; ouvri
         </div>
       ) : montres.length === 0 ? (
         <Card>
-          <Empty title="Personne ici pour l’instant" text="Ajoutez quelqu’un avec le bouton ci-dessous." />
+          {q.trim() ? <Empty title="Personne ne correspond" text="Essayez une autre partie du nom ou du numéro." /> : <Empty title="Personne ici pour l’instant" text="Ajoutez quelqu’un avec le bouton ci-dessous." />}
         </Card>
       ) : (
         <div className="flex flex-col gap-2 lg:grid lg:grid-cols-2">

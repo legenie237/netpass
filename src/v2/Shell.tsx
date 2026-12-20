@@ -11,6 +11,8 @@ import { Vendre } from './Vendre';
 import { Ventes } from './Ventes';
 import { Alert, Icon } from './ui';
 import { Cloche } from './Notifications';
+import { entrerEspace } from './theme';
+import { Guide, guideDejaVu } from './Guide';
 import { IphoneNpvAdminPanel } from '../components/iphone/IphoneNpvAdminPanel';
 import { IphoneNpvResellerPanel } from '../components/iphone/IphoneNpvResellerPanel';
 
@@ -28,23 +30,52 @@ function tabsPour(me: PortalMe): Tab[] {
   return ['accueil', 'vendre', 'ventes', 'iphone', 'compte'];
 }
 
+// 15/12 : menu du téléphone allégé (5 boutons max). « Vendre » se fait depuis l'accueil (vente rapide)
+// et « Argent » s'ouvre depuis la carte Mon argent de l'accueil ou depuis Compte.
+function menuTelephone(tabs: Tab[]): Tab[] {
+  return tabs.filter((t) => t !== 'vendre' && t !== 'argent');
+}
+
 export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienne?: () => void; onRefresh: () => void; onDeconnecte: () => void }) {
   const tabs = tabsPour(me);
   const [tab, setTab] = useState<Tab>(() => {
     const h = window.location.hash.replace('#', '') as Tab;
-    return tabs.includes(h) ? h : me.role === 'reseller' && !me.promoted ? 'vendre' : 'accueil';
+    return tabs.includes(h) ? h : 'accueil';
   });
+  const [planChoisi, setPlanChoisi] = useState('');
   const [ajout, setAjout] = useState(false);
   const [outilAOuvrir, setOutilAOuvrir] = useState<string | null>(null);
   const [recharge, setRecharge] = useState(0);
+  const [outilCle, setOutilCle] = useState(0);
+  const [recherche, setRecherche] = useState('');
+  const [guide, setGuide] = useState(() => !guideDejaVu());
+  // Thème sombre par défaut seulement dans l'espace connecté
+  // (fait dès le premier affichage pour que Compte > Apparence montre le bon choix)
+  useState(() => entrerEspace(true));
+  useEffect(() => {
+    entrerEspace(true);
+    return () => entrerEspace(false);
+  }, []);
   useEffect(() => {
     if (window.location.hash !== `#${tab}`) window.history.replaceState(null, '', `#${tab}`);
     window.scrollTo({ top: 0 });
   }, [tab]);
   function go(t: string) {
     if (t === 'vendre:recharger') {
-      setRecharge((n) => n + 1);
+      setPlanChoisi('');
+      setRecharge((n) => Math.abs(n) + 1);
       setTab('vendre');
+    } else if (t.startsWith('vendre:plan:')) {
+      setPlanChoisi(t.slice('vendre:plan:'.length));
+      setRecharge((n) => -Math.abs(n) - 1);
+      setTab('vendre');
+    } else if (t.startsWith('compte:')) {
+      setOutilAOuvrir(t.slice('compte:'.length));
+      setOutilCle((n) => n + 1);
+      setTab('compte');
+    } else if (t.startsWith('reseau:chercher:')) {
+      setRecherche(t.slice('reseau:chercher:'.length));
+      setTab('reseau');
     } else if (t === 'reseau:ajouter') {
       setAjout(true);
       setTab('reseau');
@@ -70,6 +101,8 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
               type="button"
               onClick={() => {
                 if (t === 'vendre') setRecharge(0);
+                if (t === 'reseau') setRecherche('');
+                if (t === 'compte') setOutilAOuvrir(null);
                 setTab(t);
               }}
               aria-current={tab === t ? 'page' : undefined}
@@ -85,7 +118,13 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
       <header className="sticky top-0 z-20 bg-[#f1f5f4]/95 backdrop-blur border-b border-slate-200/70 lg:pl-64">
         <div className="max-w-xl lg:max-w-4xl mx-auto px-4 lg:px-8 h-16 lg:h-20 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <img src="/netpass-192.png" alt="" width={34} height={34} className="rounded-xl bg-white lg:hidden" />
+            {tab === 'vendre' || tab === 'argent' ? (
+              <button type="button" onClick={() => setTab('accueil')} aria-label="Retour à l’accueil" className="w-[34px] h-[34px] rounded-xl bg-white border border-slate-200 inline-flex items-center justify-center lg:hidden">
+                <Icon name="back" size={20} />
+              </button>
+            ) : (
+              <img src="/netpass-192.png" alt="" width={34} height={34} className="rounded-xl bg-white lg:hidden" />
+            )}
             <div className="flex flex-col min-w-0">
               <span className="text-[12px] text-slate-500 leading-tight">{tab === 'accueil' ? 'Bonjour' : 'Netpass'}</span>
               <h1 className="m-0 text-[19px] lg:text-[24px] font-bold leading-tight truncate">{tab === 'accueil' ? me.name : TITRES[tab]}</h1>
@@ -98,7 +137,7 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
         </div>
       </header>
       <div className="lg:pl-64">
-      <main className="np-principal max-w-xl lg:max-w-4xl mx-auto px-4 lg:px-8 pt-4 lg:pt-6 pb-28 lg:pb-12">
+      <main className="np-principal max-w-xl lg:max-w-4xl mx-auto px-4 lg:px-8 pt-4 lg:pt-6 pb-40 lg:pb-12">
         {me.role !== 'admin' && (tab === 'accueil' || tab === 'vendre') ? <ReglePub className="mb-4" /> : null}
         {vendeurSansCle && tab !== 'compte' ? (
           <div className="flex flex-col gap-3">
@@ -116,11 +155,11 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
         ) : tab === 'accueil' ? (
           me.role === 'admin' ? <AdminAccueil go={go} /> : <Accueil me={me} go={go} />
         ) : tab === 'vendre' ? (
-          <Vendre key={recharge} me={me} onPhonesSaved={onRefresh} recharger={recharge > 0} />
+          <Vendre key={recharge} me={me} onPhonesSaved={onRefresh} recharger={recharge > 0} planInitial={recharge < 0 ? planChoisi : ''} />
         ) : tab === 'ventes' ? (
           <Ventes showGain={me.role !== 'reseller' || Boolean(me.promoted)} />
         ) : tab === 'reseau' ? (
-          <Reseau me={me} ouvrirAjout={ajout} onAjoutOuvert={() => setAjout(false)} />
+          <Reseau key={recherche} me={me} ouvrirAjout={ajout} onAjoutOuvert={() => setAjout(false)} rechercheInitiale={recherche} />
         ) : tab === 'argent' ? (
           <Argent />
         ) : tab === 'iphone' ? (
@@ -130,22 +169,40 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
             <IphoneNpvResellerPanel lang={document.documentElement.lang === 'en' ? 'en' : 'fr'} onUnauthorized={() => onDeconnecte()} />
           )
         ) : (
-          <Compte me={me} onRefresh={onRefresh} onDeconnecte={onDeconnecte} ouvrir={outilAOuvrir} go={go} />
+          <Compte key={outilCle} me={me} onRefresh={onRefresh} onDeconnecte={onDeconnecte} ouvrir={outilAOuvrir} go={go} />
         )}
       </main>
       </div>
+      {/* Bouton Vendre flottant (téléphone) */}
+      {!vendeurSansCle && (tab === 'accueil' || tab === 'ventes') && tabs.includes('vendre') ? (
+        <button
+          type="button"
+          onClick={() => {
+            setRecharge(0);
+            setPlanChoisi('');
+            setTab('vendre');
+          }}
+          className="np-fab lg:hidden fixed right-4 z-30 h-14 pl-4 pr-5 rounded-full bg-[#14b8a6] text-[#042f2b] font-bold text-[16px] inline-flex items-center gap-2 shadow-lg shadow-teal-500/30"
+          style={{ bottom: 'calc(80px + env(safe-area-inset-bottom))' }}
+        >
+          <Icon name="plus" size={22} /> Vendre
+        </button>
+      ) : null}
+      {guide ? <Guide me={me} onFini={() => setGuide(false)} /> : null}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200" aria-label="Menu principal" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className="max-w-xl mx-auto flex">
-          {tabs.map((t) => (
+          {menuTelephone(tabs).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => {
                 if (t === 'vendre') setRecharge(0);
+                if (t === 'reseau') setRecherche('');
+                if (t === 'compte') setOutilAOuvrir(null);
                 setTab(t);
               }}
-              aria-current={tab === t ? 'page' : undefined}
-              className={`flex-1 min-h-16 flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${tab === t ? 'text-[#0f766e]' : 'text-slate-500'}`}
+              aria-current={tab === t || (t === 'accueil' && (tab === 'vendre' || tab === 'argent')) ? 'page' : undefined}
+              className={`flex-1 min-h-16 flex flex-col items-center justify-center gap-1 text-[11px] font-semibold ${tab === t || (t === 'accueil' && (tab === 'vendre' || tab === 'argent')) ? 'text-[#0f766e]' : 'text-slate-500'}`}
             >
               <Icon name={ICONS[t]} size={22} />
               {LABELS[t]}

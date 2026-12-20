@@ -1,7 +1,7 @@
 // Page de connexion Netpass 2027
 import { ReglePub } from './ReglePub';
 import React, { useState } from 'react';
-import { api } from './api';
+import { api, APPLIS } from './api';
 import { Alert, Button, Field, inputCls } from './ui';
 
 export function Connexion({ onConnecte }: { onConnecte: () => void }) {
@@ -57,6 +57,27 @@ export function Connexion({ onConnecte }: { onConnecte: () => void }) {
       <div className="max-w-sm w-full mx-auto px-6 mt-4">
         <ReglePub />
       </div>
+      <section className="max-w-sm w-full mx-auto px-6 mt-6 mb-10 flex flex-col gap-2.5" aria-labelledby="titre-applis">
+        <h2 id="titre-applis" className="m-0 text-[13px] font-bold tracking-wide uppercase text-slate-500">
+          Télécharger l’application
+        </h2>
+        {APPLIS.map((a) => (
+          <a
+            key={a.nom}
+            href={a.chemin}
+            download={a.fichier}
+            className="flex items-center gap-3 min-h-[60px] px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-900 shadow-sm active:scale-[0.99]"
+          >
+            <span className="flex-none w-10 h-10 rounded-xl bg-[#0f766e] text-white inline-flex items-center justify-center text-[18px]" aria-hidden="true">
+              ↓
+            </span>
+            <span className="flex flex-col leading-tight">
+              <b className="text-[15px]">Appli Netpass · {a.nom}</b>
+              <span className="text-[12.5px] text-slate-500">{a.detail}</span>
+            </span>
+          </a>
+        ))}
+      </section>
     </div>
   );
 }

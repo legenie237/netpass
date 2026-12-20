@@ -72,5 +72,15 @@ export async function copier(texte: string): Promise<boolean> {
   }
 }
 
+// Liens de l'application (mise à jour du 15/12). Adresses Netpass : le site redirige vers le bon fichier.
+export const APPLIS = [
+  { nom: 'Android', detail: 'Téléphone Android 8+', chemin: '/api/v1/app/android2.apk', fichier: 'Netpass.apk' },
+  { nom: 'Windows', detail: 'Ordinateur Windows 10 / 11', chemin: '/api/v1/app/windows2.exe', fichier: 'Netpass.exe' },
+  { nom: 'Linux', detail: 'Ubuntu / Debian (.deb)', chemin: '/api/v1/app/linux-amd64.deb', fichier: 'Netpass-linux-amd64.deb' },
+] as const;
+
+export const texteApplis = () =>
+  `\n\nInstallez l'application :\n${APPLIS.map((a) => `${a.nom} : ${window.location.origin}${a.chemin}`).join('\n')}`;
+
 export const lienWhatsApp = (texte: string, tel?: string) =>
   `https://wa.me/${tel ? tel.replace(/\D/g, '').replace(/^(?=6\d{8}$)/, '237') : ''}?text=${encodeURIComponent(texte)}`;
