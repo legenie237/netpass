@@ -10,13 +10,14 @@ export interface PartPlan {
   free?: boolean;
   wholesale_fcfa?: number;
   customer_price?: { min?: number; max?: number; default?: number } | null;
+  max_fcfa?: number;
 }
 export type Parts = Record<string, { me: string; them: string }>;
 export const fcfa = (n: number) => `${new Intl.NumberFormat('fr-FR').format(Math.round(n || 0))} F`;
 
 export function planLimits(p: PartPlan, floor?: number) {
   const def = p.customer_price?.default ?? p.price_fcfa;
-  const max = p.customer_price?.max ?? Math.max(def, (p.wholesale_fcfa || def) * 3);
+  const max = p.customer_price?.max ?? p.max_fcfa ?? Math.max(def, (p.wholesale_fcfa || def) * 3);
   const min = Math.max(floor ?? 0, p.customer_price?.min ?? p.wholesale_fcfa ?? 0);
   return { def, min, max };
 }
@@ -160,8 +161,8 @@ export function PartsEditor({
       })}
       <p className="text-[11px] text-[#5E8585]">
         {t(
-          'Votre revendeur paie : prix Geny + votre part. Il choisit lui-même son prix client et garde la différence. Une ligne vide ne change rien.',
-          'Your reseller pays: Geny price + your cut. They choose their own customer price and keep the difference. An empty row changes nothing.'
+          promoted ? 'Votre revendeur paie : votre prix + votre part. Une ligne vide ne change rien.' : 'Votre revendeur paie : prix Geny + votre part. Une ligne vide ne change rien.',
+          'Your reseller pays: cost + your cut. An empty row changes nothing.'
         )}
       </p>
     </div>

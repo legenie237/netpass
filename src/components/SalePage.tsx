@@ -1055,6 +1055,7 @@ export function SalePage({ portalInfo, lang, onToggleLang, onOpenAdmin, onPhones
 
   const androidApp = catalog?.apps?.android || portalInfo.apps?.android;
   const windowsApp = catalog?.apps?.windows || portalInfo.apps?.windows;
+  const linuxApp = catalog?.apps?.linux || portalInfo.apps?.linux;
   const guideDoc = catalog?.guide || portalInfo.guide;
 
   const isFreeSelected = Boolean(checkoutPlan && (checkoutPlan.free || checkoutPlan.price_fcfa === 0));
@@ -1394,8 +1395,8 @@ export function SalePage({ portalInfo, lang, onToggleLang, onOpenAdmin, onPhones
         <div className="max-w-[780px] mx-auto space-y-2.5">
           <motion.a
             whileTap={{ scale: 0.99 }}
-            href={androidApp?.url || '/api/v1/app/android.apk'}
-            download={`Netpass_v${androidApp?.version_name || '1.3.8'}.apk`}
+            href={androidApp?.url || '/api/v1/app/android2.apk'}
+            download="Netpass.apk"
             className="w-full h-[52px] rounded-2xl bg-gradient-to-r from-[#159595] to-[#047272] hover:brightness-105 text-white px-4 flex items-center justify-center gap-3 shadow-[0_8px_24px_rgba(4,114,114,0.35)] transition-[filter]"
           >
             <span className="w-8 h-8 rounded-lg bg-white flex items-center justify-center shrink-0">
@@ -1409,18 +1410,25 @@ export function SalePage({ portalInfo, lang, onToggleLang, onOpenAdmin, onPhones
             <div className="text-left leading-tight">
               <div className="font-display font-bold text-[14.5px]">{t('Télécharger pour Android', 'Download for Android')}</div>
               <div className="text-[11.5px] text-white/80 tabular-nums">
-                {androidApp?.size ? formatSizeMb(androidApp.size, lang) : '11,6 Mo'}
+                {androidApp?.size ? formatSizeMb(androidApp.size, lang) : t('Nouvelle version', 'New version')}
               </div>
             </div>
           </motion.a>
 
-          <div className="flex items-center justify-center gap-8 text-[13px] font-semibold text-[#9FC0C0]">
+          <div className="flex items-center justify-center gap-5 text-[13px] font-semibold text-[#9FC0C0]">
             <a
-              href={windowsApp?.url || '/api/v1/app/windows.exe'}
-              download={`Netpass_v${windowsApp?.version_name || '1.3.8'}.exe`}
+              href={windowsApp?.url || '/api/v1/app/windows2.exe'}
+              download="Netpass.exe"
               className="hover:text-white transition-colors py-0.5"
             >
               {t('Version Windows', 'Windows version')}
+            </a>
+            <a
+              href={linuxApp?.url || '/api/v1/app/linux-amd64.deb'}
+              download="Netpass-linux-amd64.deb"
+              className="hover:text-white transition-colors py-0.5"
+            >
+              {t('Version Linux', 'Linux version')}
             </a>
             <a
               href={guideDoc?.url || '/api/v1/guide.pdf'}

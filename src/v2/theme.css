@@ -143,46 +143,66 @@ html.np-sombre .np-module .hover\:bg-neutral-50:hover { background-color: #1a2d2
 .np-module .bg-\[\#DC2626\] { background-color: #dc2626; }
 .np-module .rounded-lg { border-radius: 0.75rem; }
 
-/* iPhone NPV controls use a neutral white treatment instead of teal. */
-.np-module .bg-\[\#0A0A0A\] {
-  background-color: #ffffff;
-  color: #0a0a0a;
-  box-shadow: inset 0 0 0 1px #d4d4d8;
-}
-.np-module .hover\:bg-neutral-800:hover { background-color: #f5f5f5; }
-.np-module .bg-\[\#0A0A0A\].text-white,
-.np-module .bg-\[\#0A0A0A\] .text-white { color: #0a0a0a; }
+/* iPhone NPV controls and usage display use a consistent, readable teal accent. */
+.np-module .bg-\[\#0A0A0A\] { background-color: #0f766e; }
+.np-module .hover\:bg-neutral-800:hover { background-color: #115e59; }
+html:not(.np-sombre) .np-module .bg-\[\#0A0A0A\].text-white,
+html:not(.np-sombre) .np-module .bg-\[\#0A0A0A\] .text-white,
+html.np-sombre .np-module .bg-\[\#0A0A0A\].text-white,
+html.np-sombre .np-module .bg-\[\#0A0A0A\] .text-white { color: #ffffff; }
 
 .np-module .npv-tab-active {
-  background-color: #ffffff;
-  color: #0a0a0a;
-  box-shadow: inset 0 0 0 1px #a3a3a3;
+  background-color: #ccfbf1;
+  color: #115e59;
+  box-shadow: inset 0 0 0 1px #99f6e4;
 }
 html.np-sombre .np-module .npv-tab-active {
-  background-color: #ffffff;
-  color: #0a0a0a;
-  box-shadow: inset 0 0 0 1px #a3a3a3;
+  background-color: #134e4a;
+  color: #ccfbf1;
+  box-shadow: inset 0 0 0 1px #115e59;
 }
 
 .np-module .npv-usage-surface {
-  background: #ffffff;
-  border: 1px solid #e5e5e5;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
 }
 html.np-sombre .np-module .npv-usage-surface {
-  background: #18181b;
-  border-color: #404040;
+  background: #102a27;
+  border-color: #115e59;
 }
-.np-module .npv-usage-track { background: #52525b; }
-html.np-sombre .np-module .npv-usage-track { background: #52525b; }
-.np-module .npv-usage-fill-normal { background: #ffffff; }
-html.np-sombre .np-module .npv-usage-fill-normal { background: #ffffff; }
+.np-module .npv-usage-track { background: #dbe7e5; }
+html.np-sombre .np-module .npv-usage-track { background: #1a3b37; }
+.np-module .npv-usage-fill-normal { background: #0f766e; }
+html.np-sombre .np-module .npv-usage-fill-normal { background: #2dd4bf; }
 .np-module .npv-usage-fill-warning { background: #d97706; }
 html.np-sombre .np-module .npv-usage-fill-warning { background: #fbbf24; }
 .np-module .npv-usage-fill-critical { background: #dc2626; }
 html.np-sombre .np-module .npv-usage-fill-critical { background: #f87171; }
-.np-module .npv-usage-value-normal { color: #0a0a0a; }
-html.np-sombre .np-module .npv-usage-value-normal { color: #ffffff; }
+.np-module .npv-usage-value-normal { color: #0f766e; }
+html.np-sombre .np-module .npv-usage-value-normal { color: #5eead4; }
 .np-module .npv-usage-value-warning { color: #b45309; }
 html.np-sombre .np-module .npv-usage-value-warning { color: #fcd34d; }
 .np-module .npv-usage-value-critical { color: #b91c1c; }
 html.np-sombre .np-module .npv-usage-value-critical { color: #fca5a5; }
+/* 15/12 : Compte en groupes, tuiles de vente rapide */
+html.np-sombre .np-groupe.divide-slate-100 > :not(:last-child) { border-color: #1f3532; }
+.np-tuile:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+/* 15/12 (Netpass C) : entrée douce des blocs, barres qui montent, bouton Vendre. Coupé si le téléphone demande moins d'animations. */
+@media (prefers-reduced-motion: no-preference) {
+  .np-principal > div > * { animation: np-entree .28s ease-out both; }
+  .np-principal > div > *:nth-child(2) { animation-delay: .03s; }
+  .np-principal > div > *:nth-child(3) { animation-delay: .06s; }
+  .np-principal > div > *:nth-child(4) { animation-delay: .09s; }
+  .np-principal > div > *:nth-child(n+5) { animation-delay: .12s; }
+  .np-barre { animation: np-barre .45s ease-out both; transform-origin: bottom; }
+  .np-fab { animation: np-entree .3s ease-out both; }
+  .np-guide { animation: np-entree .25s ease-out both; }
+}
+@keyframes np-entree { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes np-barre { from { transform: scaleY(.2); } to { transform: none; } }
+html.np-sombre .np-banniere { background-image: linear-gradient(135deg, #14b8a6, #0f766e 50%, #0b3d39); }
+html.np-sombre .np-fab { box-shadow: 0 10px 24px rgba(20,184,166,.35); }
+html.np-sombre .np-guide { background: #132220; }
+/* Dans la bannière dégradée, le blanc reste blanc même en mode sombre */
+html.np-sombre .np-banniere .bg-white { background-color: #fff; }
+html.np-sombre .np-banniere .bg-white.text-\[\#0f766e\] { color: #0f766e; }

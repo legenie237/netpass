@@ -28,6 +28,7 @@ export function LoginPage({ portalInfo, lang, onToggleLang, onSignedIn }: LoginP
 
   const android = portalInfo?.apps?.android;
   const windows = portalInfo?.apps?.windows;
+  const linux = portalInfo?.apps?.linux;
   const guide = portalInfo?.guide;
   const community = portalInfo?.community || [];
 
@@ -125,8 +126,8 @@ export function LoginPage({ portalInfo, lang, onToggleLang, onSignedIn }: LoginP
                 whileHover={{ y: -2 }}
                 whileTap={{ scale: 0.985 }}
                 transition={{ duration: 0.16, ease: EASE }}
-                href={android?.url || '/api/v1/app/android.apk'}
-                download={`Netpass_v${android?.version_name || '1.3.8'}.apk`}
+                href={android?.url || '/api/v1/app/android2.apk'}
+                download="Netpass.apk"
                 className="flex items-center gap-[13px] min-h-[62px] px-[15px] py-[11px] rounded-[16px] text-white bg-gradient-to-br from-[#039999] to-[#0F6D6D] shadow-[0_8px_22px_rgba(15,109,109,0.24)] hover:brightness-105 transition-[filter] focus-visible:outline-2 focus-visible:outline-[#039999]"
               >
                 <span className="flex-none inline-flex items-center justify-center w-9 h-9 p-[7px] rounded-[11px] bg-white text-[#0F6D6D]">
@@ -140,7 +141,7 @@ export function LoginPage({ portalInfo, lang, onToggleLang, onSignedIn }: LoginP
                 <div>
                   <b className="block text-[15px] leading-[1.25]">Android</b>
                   <span className="block text-[12px] opacity-85 tabular-nums">
-                    Android 8+ · {android?.size ? formatSizeMb(android.size, lang) : '11,6 Mo'}
+                    Android 8+{android?.size ? ` · ${formatSizeMb(android.size, lang)}` : ` · ${t('Nouvelle version', 'New version')}`}
                   </span>
                 </div>
                 <i className="ml-auto not-italic text-[18px] leading-none opacity-85" aria-hidden="true">
@@ -153,8 +154,8 @@ export function LoginPage({ portalInfo, lang, onToggleLang, onSignedIn }: LoginP
                 whileHover={{ y: -2 }}
                 whileTap={{ scale: 0.985 }}
                 transition={{ duration: 0.16, ease: EASE }}
-                href={windows?.url || '/api/v1/app/windows.exe'}
-                download={`Netpass_v${windows?.version_name || '1.3.8'}.exe`}
+                href={windows?.url || '/api/v1/app/windows2.exe'}
+                download="Netpass.exe"
                 className="flex items-center gap-[13px] min-h-[62px] px-[15px] py-[11px] rounded-[16px] text-white bg-gradient-to-br from-[#039999] to-[#0F6D6D] shadow-[0_8px_22px_rgba(15,109,109,0.24)] hover:brightness-105 transition-[filter] focus-visible:outline-2 focus-visible:outline-[#039999]"
               >
                 <span className="flex-none inline-flex items-center justify-center w-9 h-9 p-[7px] rounded-[11px] bg-white text-[#0F6D6D]">
@@ -168,7 +169,36 @@ export function LoginPage({ portalInfo, lang, onToggleLang, onSignedIn }: LoginP
                 <div>
                   <b className="block text-[15px] leading-[1.25]">Windows</b>
                   <span className="block text-[12px] opacity-85 tabular-nums">
-                    Windows 10 / 11 · {windows?.size ? formatSizeMb(windows.size, lang) : '22,7 Mo'}
+                    Windows 10 / 11{windows?.size ? ` · ${formatSizeMb(windows.size, lang)}` : ` · ${t('Nouvelle version', 'New version')}`}
+                  </span>
+                </div>
+                <i className="ml-auto not-italic text-[18px] leading-none opacity-85" aria-hidden="true">
+                  ↓
+                </i>
+              </motion.a>
+
+              {/* Linux */}
+              <motion.a
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.985 }}
+                transition={{ duration: 0.16, ease: EASE }}
+                href={linux?.url || '/api/v1/app/linux-amd64.deb'}
+                download="Netpass-linux-amd64.deb"
+                className="flex items-center gap-[13px] min-h-[62px] px-[15px] py-[11px] rounded-[16px] text-white bg-gradient-to-br from-[#039999] to-[#0F6D6D] shadow-[0_8px_22px_rgba(15,109,109,0.24)] hover:brightness-105 transition-[filter] focus-visible:outline-2 focus-visible:outline-[#039999]"
+              >
+                <span className="flex-none inline-flex items-center justify-center w-9 h-9 p-[7px] rounded-[11px] bg-white text-[#0F6D6D]">
+                  <svg viewBox="0 0 24 24" className="w-full h-full" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" fill="#E95420" />
+                    <circle cx="12" cy="12" r="4.2" fill="none" stroke="#fff" strokeWidth="1.8" />
+                    <circle cx="6.2" cy="12" r="1.7" fill="#fff" />
+                    <circle cx="14.9" cy="7" r="1.7" fill="#fff" />
+                    <circle cx="14.9" cy="17" r="1.7" fill="#fff" />
+                  </svg>
+                </span>
+                <div>
+                  <b className="block text-[15px] leading-[1.25]">Linux</b>
+                  <span className="block text-[12px] opacity-85 tabular-nums">
+                    Ubuntu / Debian (.deb){linux?.size ? ` · ${formatSizeMb(linux.size, lang)}` : ''}
                   </span>
                 </div>
                 <i className="ml-auto not-italic text-[18px] leading-none opacity-85" aria-hidden="true">
