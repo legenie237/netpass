@@ -144,7 +144,6 @@ export function CompteGeny() {
             ['vendeur', 'Chaque vendeur'],
             ['distributeurVendeur', 'Distributeurs des vendeurs'],
             ['distributeurAdmin', 'Vos distributeurs Geny'],
-            ['sousDistributeur', 'Sous-distributeurs'],
           ] as const).map(([key, title]) => (
             <div key={key} className="rounded-xl border border-slate-200 p-3 flex flex-col gap-2">
               <b className="text-[13px]">{title}</b>
@@ -157,7 +156,7 @@ export function CompteGeny() {
                     max="10000"
                     step="1"
                     value={d.network_limits[key].distributeurs}
-                    disabled={key === 'sousDistributeur'}
+                    disabled={key !== 'vendeur'}
                     onChange={(e) => {
                       const value = Number(e.target.value);
                       setD((prev) =>
@@ -203,8 +202,7 @@ export function CompteGeny() {
           ))}
         </div>
         <p className="m-0 text-[11px] text-slate-500">
-          0 interdit les nouvelles créations de ce type. Valeurs initiales conservées : vendeurs 20/50, distributeurs des vendeurs 0/10, vos distributeurs 5/10, sous-distributeurs 0/10.
-          {' '}La création de distributeurs par un sous-distributeur reste désactivée car le réseau est limité à trois niveaux.
+          0 interdit les nouvelles créations de ce type. Il n’y a plus de sous-distributeurs : un distributeur ajoute seulement des revendeurs simples.
         </p>
         <Button loading={savingNetworkLimits} onClick={enregistrerLimitesReseau}>
           Enregistrer les limites

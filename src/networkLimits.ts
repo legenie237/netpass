@@ -13,7 +13,7 @@ export interface NetworkLimits {
 export const DEFAULT_NETWORK_LIMITS: NetworkLimits = {
   vendeur: { distributeurs: 20, revendeurs: 50 },
   distributeurVendeur: { distributeurs: 0, revendeurs: 10 },
-  distributeurAdmin: { distributeurs: 5, revendeurs: 10 },
+  distributeurAdmin: { distributeurs: 0, revendeurs: 10 },
   sousDistributeur: { distributeurs: 0, revendeurs: 10 },
 };
 
@@ -45,6 +45,8 @@ export function normalizeNetworkLimits(value: unknown): NetworkLimits {
     };
   }
   output.sousDistributeur.distributeurs = 0;
+  // 20/12 : plus de sous-distributeurs, même chez les distributeurs de l'admin
+  output.distributeurAdmin.distributeurs = 0;
   return output;
 }
 
@@ -67,6 +69,7 @@ export function validateNetworkLimits(value: unknown): NetworkLimits | null {
     };
   }
   if (output.sousDistributeur.distributeurs !== 0) return null;
+  output.distributeurAdmin.distributeurs = 0;
   return output;
 }
 

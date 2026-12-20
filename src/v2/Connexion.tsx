@@ -1,4 +1,5 @@
 // Page de connexion Netpass 2027
+import { ReglePub } from './ReglePub';
 import React, { useState } from 'react';
 import { api } from './api';
 import { Alert, Button, Field, inputCls } from './ui';
@@ -53,6 +54,9 @@ export function Connexion({ onConnecte }: { onConnecte: () => void }) {
           <p className="m-0 text-[13px] text-slate-500 text-center">Mot de passe oublié ? Demandez-en un nouveau à votre vendeur.</p>
         </div>
       </form>
+      <div className="max-w-sm w-full mx-auto px-6 mt-4">
+        <ReglePub />
+      </div>
     </div>
   );
 }

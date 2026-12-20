@@ -199,7 +199,7 @@ function Ajouter({ me, limites, open, onClose, onCree, defaultDistrib }: { me: P
   const [cree, setCree] = useState<{ login: string; password: string; name: string; phone: string } | null>(null);
   const [copie, setCopie] = useState(false);
   // Seuls les distributeurs de l'admin peuvent nommer des sous-distributeurs (limite renvoyée par le serveur)
-  const peutDistrib = me.role !== 'reseller' || (limites?.distributeurs ?? 0) > 0;
+  const peutDistrib = me.role !== 'reseller'; // 20/12 : plus de sous-distributeurs
   const motDistrib = me.role === 'reseller' ? 'Sous-distributeur' : 'Distributeur';
   useEffect(() => {
     if (open) {
@@ -333,7 +333,7 @@ function Fiche({ me, limites, r, onClose, onChange }: { me: PortalMe; limites: L
       setBusy('');
     }
   }
-  const peutPromouvoir = me.role !== 'reseller' || (limites?.distributeurs ?? 0) > 0;
+  const peutPromouvoir = me.role !== 'reseller'; // 20/12 : plus de sous-distributeurs
   const motDistrib = me.role === 'reseller' ? 'sous-distributeur' : 'distributeur';
   if (prix)
     return (

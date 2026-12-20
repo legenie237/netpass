@@ -1367,11 +1367,11 @@ function requireVendor(req: express.Request, res: express.Response, next: expres
 
 // Login brute-force protection: 5 failures / 15 min per IP + login
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
-function checkLoginRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
+function checkLoginRateLimit(key: string, max = 5): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   const rec = loginAttempts.get(key);
   if (!rec || rec.resetAt <= now) return { allowed: true, retryAfterSec: 0 };
-  if (rec.count >= 5) {
+  if (rec.count >= max) {
     return { allowed: false, retryAfterSec: Math.ceil((rec.resetAt - now) / 1000) };
   }
   return { allowed: true, retryAfterSec: 0 };
@@ -1952,7 +1952,31 @@ app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // 20/12 : sécurité renforcée (HTTPS forcé, pas d'accès caméra/micro/position, fenêtre isolée)
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   next();
+});
+
+// 20/12 : une action (ajout, modification, suppression, retrait…) envoyée depuis un AUTRE site avec la
+// connexion de la personne est refusée. Les appels sans « Origin » (applis, API, bot) passent comme avant.
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const origin = String(req.headers.origin || '');
+  if (!origin || origin === 'null') return next();
+  let hote = '';
+  try {
+    hote = new URL(origin).host.toLowerCase();
+  } catch {
+    hote = '';
+  }
+  const ici = [req.headers['x-forwarded-host'], req.headers.host, siteHost(req)]
+    .map((h) => String(h || '').split(',')[0].trim().toLowerCase())
+    .filter(Boolean);
+  if (hote && (ici.includes(hote) || hote === 'netpass01.com' || hote === 'www.netpass01.com')) return next();
+  console.warn(`[securite] action refusée venant de ${origin.slice(0, 80)} vers ${req.path.slice(0, 60)}`);
+  return res.status(403).json({ error: 'Action refusée : elle ne vient pas de ce site.', code: 'cross_origin' });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2082,6 +2106,14 @@ app.post('/api/v1/portal/login', (req, res) => {
   const password = String(req.body?.password || '');
   const ip = req.ip || 'unknown';
   const rateKey = `${ip}:${login}`;
+  // 20/12 : en plus, 40 échecs au plus par adresse IP en 15 min, tous identifiants confondus
+  // (large car beaucoup de clients partagent la même adresse chez l'opérateur)
+  const ipKey = `ip:${ip}`;
+  const rlIp = checkLoginRateLimit(ipKey, 40);
+  if (!rlIp.allowed) {
+    res.setHeader('Retry-After', String(rlIp.retryAfterSec));
+    return res.status(429).json({ error: 'Trop de tentatives depuis ce réseau. Réessayez dans 15 minutes.', code: 'rate_limited' });
+  }
 
   const rl = checkLoginRateLimit(rateKey);
   if (!rl.allowed) {
@@ -2137,6 +2169,7 @@ app.post('/api/v1/portal/login', (req, res) => {
 
   if (!role) {
     recordLoginFailure(rateKey);
+    recordLoginFailure(ipKey);
     return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect.' });
   }
 
@@ -2717,22 +2750,31 @@ function plusDeSousDistributeurs() {
   for (const r of Object.values(store.resellers)) {
     const n = niveau.get(r.login);
     if (!r.parent || n === 1) continue;
-    // Réseau de l'admin : ses distributeurs gardent leurs sous-distributeurs (06/12 soir)
-    if (!r.owner) continue;
     if (n === 3) {
-      // revendeur d'un sous-distributeur (3e génération)
-      delete r.parent;
+      // 20/12 : revendeur d'un sous-distributeur → revendeur direct du distributeur au-dessus, aux mêmes prix
+      const sd = store.resellers[r.parent];
+      const gp = sd?.parent;
+      if (!sd || !gp || !store.resellers[gp]) continue;
+      // Le prix fixé par l'ancien sous-distributeur reste le prix de ce revendeur (il ne baisse pas d'un coup)
+      for (const [k, v] of Object.entries(sd.base_prices || {})) {
+        if (typeof v !== 'number') continue;
+        const a = r.base_prices?.[k];
+        const sp = r.specific_prices?.[k];
+        if (typeof sp === 'number') continue;
+        if (typeof a !== 'number' || a < v) r.base_prices = { ...(r.base_prices || {}), [k]: v };
+      }
+      r.parent = gp;
       enDessous++;
     } else if (r.promoted) {
-      // sous-distributeur (2e génération, promu)
-      delete r.parent;
+      // 20/12 : sous-distributeur → revendeur simple de son distributeur (il reste chez lui ;
+      // ses gains déjà gagnés restent retirables : page Argent tant qu'il en reste)
       r.promoted = false;
       sous++;
     }
   }
   if (!sous && !enDessous) return;
   saveStore(store, true);
-  console.log(`[reseau] ${sous} sous-distributeurs et ${enDessous} de leurs revendeurs passés revendeurs directs du vendeur`);
+  console.log(`[reseau] ${sous} sous-distributeurs passés revendeurs simples et ${enDessous} de leurs revendeurs passés chez leur distributeur`);
 }
 
 // ── « Mon argent » du vendeur / de l'admin : gagné, déjà retiré, reste (relevé des gains chez Geny) ──
@@ -4155,7 +4197,8 @@ function requireResellerManager(req: express.Request, res: express.Response, nex
     // Ce qu'un revendeur promu ne peut pas changer chez ses revendeurs
     // (un distributeur direct du vendeur peut nommer des sous-distributeurs : 3 générations au plus)
     if (req.body && typeof req.body === 'object') {
-      if (me.parent) delete req.body.promoted;
+      // 20/12 : plus de sous-distributeurs, un distributeur n'ajoute que des revendeurs simples
+      delete req.body.promoted;
       delete req.body.modes;
       delete req.body.payment_phones;
     }
@@ -5105,8 +5148,8 @@ app.put(['/api/v1/portal/admin/resellers/:login', '/api/v1/vendor/resellers/:log
       if (lim) return res.status(409).json({ error: lim, code: 'limite_atteinte' });
     }
     // Sous-distributeur permis seulement sous un distributeur de l'admin
-    const sousAdmin = resellerLevel(store, rec) === 2 && estDistributeurAdmin(store.resellers[rec.parent || '']);
-    if (req.body.promoted && resellerLevel(store, rec) > 1 && !sousAdmin) {
+    // 20/12 : plus de sous-distributeurs, même chez les distributeurs de l'admin
+    if (req.body.promoted && resellerLevel(store, rec) > 1) {
       return res.status(409).json({ error: 'Seul un revendeur direct du vendeur peut devenir distributeur.', code: 'cannot_promote' });
     }
     if (!req.body.promoted && Object.values(store.resellers).some((c) => c.parent === rec.login)) {
@@ -8490,8 +8533,9 @@ async function startServer() {
   retryTimer.unref?.();
   const botTimer = setInterval(() => void botWatchOrders(), 8_000);
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Netpass listening on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'dev'})`);
+  // 20/12 : le site n'écoute que sur la machine elle-même (Nginx s'occupe d'Internet), sauf HOST dans .env
+  const server = app.listen(PORT, process.env.HOST || '127.0.0.1', () => {
+    console.log(`Netpass listening on http://${process.env.HOST || '127.0.0.1'}:${PORT} (${IS_PROD ? 'production' : 'dev'})`);
   });
   // Rebranche les WhatsApp des vendeurs (QR code) déjà scannés
   setTimeout(() => void qrRestoreAll().catch((err) => console.warn('[whatsapp-qr] restauration :', err?.message || err)), 3_000);
