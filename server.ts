@@ -2524,6 +2524,20 @@ app.post('/api/v1/codes/devices', requireAuth, async (req, res) => {
 
 // ── Mes prix et mes gains (revendeur) ──
 const MIN_WITHDRAWAL = 500;
+// 20/12 : les distributeurs demandent leur retrait seulement le vendredi (heure du Cameroun, UTC+1)
+const JOUR_RETRAIT = 5;
+function jourCameroun(t = Date.now()) {
+  return new Date(t + 3600_000).getUTCDay();
+}
+function retraitOuvert(t = Date.now()) {
+  return jourCameroun(t) === JOUR_RETRAIT;
+}
+function prochainVendredi(t = Date.now()): string {
+  let x = t;
+  for (let i = 0; i < 8 && jourCameroun(x) !== JOUR_RETRAIT; i++) x += 86_400_000;
+  const d = new Date(x + 3600_000);
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
 const MAX_WITHDRAWAL = 50_000;
 
 app.get('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) => {
@@ -2625,6 +2639,8 @@ app.get('/api/v1/account/earnings', requireAuth, (req, res) => {
     ...resellerEarnings(store, me.login),
     distributor: Boolean(me.promoted),
     min_withdrawal: !me.promoted && me.ancien_distributeur ? 1 : MIN_WITHDRAWAL,
+    retrait_ouvert: retraitOuvert(),
+    prochain_retrait: prochainVendredi(),
     max_withdrawal: MAX_WITHDRAWAL,
     default_phone: me.payment_phones?.mtn || me.payment_phones?.orange || me.phone || '',
     withdrawals,
@@ -2640,6 +2656,9 @@ app.post('/api/v1/account/withdrawals', requireAuth, async (req, res) => {
   // 20/12 : un ancien sous-distributeur retire ce qui lui reste (même sous le minimum habituel)
   const ancien = !me.promoted && Boolean(me.ancien_distributeur);
   if (!me.promoted && !ancien) return res.status(403).json({ error: 'Les revendeurs simples ne retirent pas dans Netpass : votre bénéfice, vous le prenez directement auprès de vos clients.', code: 'simple_no_withdrawal' });
+  if (!retraitOuvert()) {
+    return res.status(409).json({ error: `Les retraits se demandent le vendredi. Prochain jour de retrait : vendredi ${prochainVendredi()}.`, code: 'retrait_vendredi' });
+  }
   const amount = Math.round(Number(req.body?.amount));
   const phone = normalizeCmPhone9(String(req.body?.phone || ''));
   if (!phone) {
