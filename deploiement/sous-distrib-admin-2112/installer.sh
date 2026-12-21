@@ -5,17 +5,15 @@ set -e
 R=/tmp/nprepo
 A=/opt/netpass/app
 cd $A
-# Le serveur doit être exactement sur la mise à jour du 20/12 (src + server) avant
-[ "$(find src server -type f | sort | xargs md5sum | md5sum | cut -c1-12)" = "04bf1c789434" ] || { echo "CODE EN LIGNE DIFFERENT : rien change"; exit 1; }
-[ "$(md5sum server.ts | cut -c1-8)" = "fe78b780" ] || { echo "SERVER.TS EN LIGNE DIFFERENT : rien change"; exit 1; }
+# Seuls 4 fichiers changent ; ils doivent être exactement ceux du 20/12 (les fichiers iPhone ne sont pas touchés)
+F="server.ts src/networkLimits.ts src/v2/CompteGeny.tsx src/v2/Reseau.tsx"
+[ "$(md5sum $F | cut -c1-8 | tr '\n' ' ')" = "fe78b780 1e9359cf 63c0d442 1d962ec1 " ] || { echo "CODE EN LIGNE DIFFERENT : rien change"; md5sum $F; exit 1; }
 S=/root/netpass-avant-sous-distrib-2112; mkdir -p $S
 tar -czf $S/app.tgz --exclude=node_modules --exclude=.data -C /opt/netpass app
 node -e "const {DatabaseSync}=require('node:sqlite');new DatabaseSync('.data/netpass.db').exec(\"VACUUM INTO '$S/netpass.db'\")" 2>/dev/null
 chmod 600 $S/netpass.db
 echo "sauvegarde OK $(du -sh $S | cut -f1)"
-cp -r $R/src/. src/
-cp $R/server.ts server.ts
-chown -R netpass:netpass src server.ts
+for f in $F; do cp $R/$f $f; chown netpass:netpass $f; done
 runuser -u netpass -- npx vite build > /tmp/npbuild.log 2>&1 || { echo "BUILD RATE, retour"; tar -xzf $S/app.tgz -C /opt/netpass; exit 1; }
 systemctl stop netpass
 cp $R/deploiement/sous-distrib-admin-2112/limites.mjs /tmp/np-limites.mjs; chmod 644 /tmp/np-limites.mjs
