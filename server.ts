@@ -2800,6 +2800,8 @@ function plusDeSousDistributeurs() {
   for (const r of Object.values(store.resellers)) {
     const n = niveau.get(r.login);
     if (!r.parent || n === 1) continue;
+    // 21/12 : réseau de l'admin : ses distributeurs gardent leurs sous-distributeurs (seuls les vendeurs n'en ont plus)
+    if (!r.owner) continue;
     if (n === 3) {
       // 20/12 : revendeur d'un sous-distributeur → revendeur direct du distributeur au-dessus, aux mêmes prix
       const sd = store.resellers[r.parent];
@@ -4253,8 +4255,8 @@ function requireResellerManager(req: express.Request, res: express.Response, nex
     // Ce qu'un revendeur promu ne peut pas changer chez ses revendeurs
     // (un distributeur direct du vendeur peut nommer des sous-distributeurs : 3 générations au plus)
     if (req.body && typeof req.body === 'object') {
-      // 20/12 : plus de sous-distributeurs, un distributeur n'ajoute que des revendeurs simples
-      delete req.body.promoted;
+      // 20/12 : plus de sous-distributeurs chez les vendeurs ; 21/12 : les distributeurs de l'admin en ont de nouveau
+      if (!estDistributeurAdmin(me)) delete req.body.promoted;
       delete req.body.modes;
       delete req.body.payment_phones;
     }
@@ -5203,8 +5205,9 @@ app.put(['/api/v1/portal/admin/resellers/:login', '/api/v1/vendor/resellers/:log
       if (lim) return res.status(409).json({ error: lim, code: 'limite_atteinte' });
     }
     // Sous-distributeur permis seulement sous un distributeur de l'admin
-    // 20/12 : plus de sous-distributeurs, même chez les distributeurs de l'admin
-    if (req.body.promoted && resellerLevel(store, rec) > 1) {
+    // 21/12 : de nouveau permis sous un distributeur de l'admin (jamais chez les vendeurs)
+    const sousAdmin = resellerLevel(store, rec) === 2 && estDistributeurAdmin(store.resellers[rec.parent || '']);
+    if (req.body.promoted && resellerLevel(store, rec) > 1 && !sousAdmin) {
       return res.status(409).json({ error: 'Seul un revendeur direct du vendeur peut devenir distributeur.', code: 'cannot_promote' });
     }
     if (!req.body.promoted && Object.values(store.resellers).some((c) => c.parent === rec.login)) {

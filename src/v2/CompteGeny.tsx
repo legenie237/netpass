@@ -144,11 +144,12 @@ export function CompteGeny() {
             ['vendeur', 'Chaque vendeur'],
             ['distributeurVendeur', 'Distributeurs des vendeurs'],
             ['distributeurAdmin', 'Vos distributeurs Geny'],
+            ['sousDistributeur', 'Sous-distributeurs (chez vos distributeurs)'],
           ] as const).map(([key, title]) => (
             <div key={key} className="rounded-xl border border-slate-200 p-3 flex flex-col gap-2">
               <b className="text-[13px]">{title}</b>
               <div className="grid grid-cols-2 gap-2">
-                <Field label="Distributeurs">
+                <Field label={key === 'distributeurAdmin' ? 'Sous-distributeurs' : 'Distributeurs'}>
                   <input
                     className={inputCls}
                     type="number"
@@ -156,7 +157,7 @@ export function CompteGeny() {
                     max="10000"
                     step="1"
                     value={d.network_limits[key].distributeurs}
-                    disabled={key !== 'vendeur'}
+                    disabled={key === 'distributeurVendeur' || key === 'sousDistributeur'}
                     onChange={(e) => {
                       const value = Number(e.target.value);
                       setD((prev) =>
@@ -202,7 +203,7 @@ export function CompteGeny() {
           ))}
         </div>
         <p className="m-0 text-[11px] text-slate-500">
-          0 interdit les nouvelles créations de ce type. Il n’y a plus de sous-distributeurs : un distributeur ajoute seulement des revendeurs simples.
+          0 interdit les nouvelles créations de ce type. Seuls vos distributeurs peuvent avoir des sous-distributeurs ; chez les vendeurs, un distributeur ajoute seulement des revendeurs simples.
         </p>
         <Button loading={savingNetworkLimits} onClick={enregistrerLimitesReseau}>
           Enregistrer les limites
