@@ -55,11 +55,11 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
           ligneOutil('bot'),
         ];
         const argent = [
-          go && (me.promoted || me.retirable) && me.role === 'reseller' ? <Ligne key="monargent" icon="wallet" titre="Mon argent" sous="Mes gains et mes retraits" onClick={() => go('argent')} /> : null,
+          go && ((me.promoted && !me.prix_fixe) || me.retirable) && me.role === 'reseller' ? <Ligne key="monargent" icon="wallet" titre="Mon argent" sous="Mes gains et mes retraits" onClick={() => go('argent')} /> : null,
           ligneOutil('argent'),
-          me.role === 'vendor' || me.role === 'admin' ? <Ligne key="com" icon="wallet" titre="Ma commission par forfait" sous="Ce que je gagne sur mes distributeurs" onClick={() => setCommission(true)} /> : null,
+          me.role === 'vendor' ? <Ligne key="com" icon="wallet" titre="Ma commission par forfait" sous="Ce que je gagne sur mes distributeurs" onClick={() => setCommission(true)} /> : null,
         ];
-        const reseau = [ligneOutil('prix'), ligneOutil('mesprix'), ligneOutil('annonces')];
+        const reseau = [ligneOutil('prixreseau'), ligneOutil('prix'), ligneOutil('mesprix'), ligneOutil('annonces')];
         const reglages = [ligneOutil('geny'), ligneOutil('cle'), <Ligne key="mdp" icon="gear" titre="Changer mon mot de passe" onClick={() => setMdp(true)} />];
         return (
           <>
@@ -74,7 +74,7 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
       <Button kind="danger" onClick={sortir} loading={busy} className="mt-2">
         <Icon name="logout" size={18} /> Se déconnecter
       </Button>
-      <Commission me={me} open={commission} onClose={() => setCommission(false)} />
+      {me.role === 'vendor' ? <Commission open={commission} onClose={() => setCommission(false)} /> : null}
       <MotDePasse open={mdp} onClose={() => setMdp(false)} />
       {me.role === 'reseller' ? <MesNumeros me={me} open={numeros} onClose={() => setNumeros(false)} onSaved={onRefresh} /> : null}
       <PageOutil me={me} outil={outil} onClose={() => setOutil(null)} onRefresh={onRefresh} />
@@ -113,7 +113,7 @@ function ChoixTheme() {
   );
 }
 
-const ICONE = { geny: 'gear', bot: 'phone', argent: 'wallet', cle: 'gear', prix: 'list', mesprix: 'wallet', annonces: 'share' } as const;
+const ICONE = { geny: 'gear', bot: 'phone', argent: 'wallet', cle: 'gear', prix: 'list', prixreseau: 'list', mesprix: 'wallet', annonces: 'share' } as const;
 
 // Titres plus courts dans Compte (le texte complet reste dans chaque page)
 const COURT: Partial<Record<string, [string, string]>> = {
@@ -121,6 +121,7 @@ const COURT: Partial<Record<string, [string, string]>> = {
   cle: ['Espace API et mes clés', 'Clé de vente, clé de retrait, webhook'],
   bot: ['Bot WhatsApp', 'Brancher mon WhatsApp, forfaits du bot'],
   argent: ['Argent et retraits', 'Mon compte et les retraits'],
+  prixreseau: ['Prix du réseau Netpass', 'Le prix fixe de chaque forfait'],
   prix: ['Prix de mes revendeurs', 'Changer plusieurs prix d’un coup'],
   annonces: ['Annonces', 'Message à mon réseau'],
 };
@@ -153,8 +154,8 @@ function Ligne({ icon, titre, sous, onClick }: { icon: 'wallet' | 'gear' | 'phon
   );
 }
 
-function Commission({ me, open, onClose }: { me: PortalMe; open: boolean; onClose: () => void }) {
-  const url = me.role === 'admin' ? '/api/v1/portal/admin/commission' : '/api/v1/vendor/commission';
+function Commission({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const url = '/api/v1/vendor/commission';
   const [d, setD] = useState<any>(null);
   const [def, setDef] = useState('');
   const [plans, setPlans] = useState<Record<string, string>>({});

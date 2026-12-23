@@ -1,5 +1,6 @@
 // Nouvelle interface Netpass 2027 : en-tête, écrans, menu du bas adapté au rôle
 import { ReglePub } from './ReglePub';
+import { AnnoncesRecues } from './AnnoncesRecues';
 import React, { useEffect, useState } from 'react';
 import type { PortalMe } from '../types';
 import { Accueil } from './Accueil';
@@ -24,6 +25,8 @@ const TITRES: Record<Tab, string> = { accueil: 'Bonjour', vendre: 'Vendre un for
 function tabsPour(me: PortalMe): Tab[] {
   if (me.role === 'admin') return ['accueil', 'vendre', 'ventes', 'reseau', 'iphone', 'compte'];
   if (me.role === 'vendor') return ['accueil', 'vendre', 'ventes', 'reseau', 'iphone', 'compte'];
+  // 23/12 : réseau Netpass au prix fixe : la page Argent reste seulement pour vider un ancien solde
+  if (me.promoted && me.prix_fixe && !me.retirable) return ['accueil', 'vendre', 'ventes', 'reseau', 'iphone', 'compte'];
   if (me.promoted) return ['accueil', 'vendre', 'ventes', 'reseau', 'argent', 'iphone', 'compte'];
   // Ancien sous-distributeur : garde la page Argent tant qu'il lui reste des gains à retirer
   if (me.retirable) return ['accueil', 'vendre', 'ventes', 'argent', 'iphone', 'compte'];
@@ -139,6 +142,7 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
       <div className="lg:pl-64">
       <main className="np-principal max-w-xl lg:max-w-4xl mx-auto px-4 lg:px-8 pt-4 lg:pt-6 pb-40 lg:pb-12">
         {me.role !== 'admin' && (tab === 'accueil' || tab === 'vendre') ? <ReglePub className="mb-4" /> : null}
+        {me.role !== 'admin' && tab === 'accueil' ? <AnnoncesRecues className="mb-4" /> : null}
         {vendeurSansCle && tab !== 'compte' ? (
           <div className="flex flex-col gap-3">
             <Alert tone="amber">Pour vendre, ajoutez d’abord votre clé API Geny.</Alert>
@@ -157,11 +161,11 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
         ) : tab === 'vendre' ? (
           <Vendre key={recharge} me={me} onPhonesSaved={onRefresh} recharger={recharge > 0} planInitial={recharge < 0 ? planChoisi : ''} />
         ) : tab === 'ventes' ? (
-          <Ventes showGain={me.role !== 'reseller' || Boolean(me.promoted)} />
+          <Ventes showGain={me.role !== 'reseller' || Boolean(me.promoted && !me.prix_fixe)} />
         ) : tab === 'reseau' ? (
           <Reseau key={recherche} me={me} ouvrirAjout={ajout} onAjoutOuvert={() => setAjout(false)} rechercheInitiale={recherche} />
         ) : tab === 'argent' ? (
-          <Argent />
+          <Argent prixFixe={Boolean(me.prix_fixe)} />
         ) : tab === 'iphone' ? (
           me.role === 'admin' ? (
             <IphoneNpvAdminPanel lang={document.documentElement.lang === 'en' ? 'en' : 'fr'} onUnauthorized={() => onDeconnecte()} />

@@ -397,7 +397,7 @@ export function WhatsAppBotCard({ lang }: { lang: Lang }) {
               )}
               {!state.can_set_prices && (
                 <p className="text-xs text-[#6C9493]">
-                  {t('Le bot vend au prix fixé par votre vendeur, le même que dans « Vendre ». Décochez un forfait pour le cacher.', 'The bot sells at the price set by your seller. Untick a plan to hide it.')}
+                  {t('Le bot vend au prix fixé pour votre réseau, le même que dans « Vendre ». Décochez un forfait pour le cacher.', 'The bot sells at the price set for your network. Untick a plan to hide it.')}
                 </p>
               )}
               <div className="divide-y divide-[#0B3333] rounded-xl border border-[#0B3333]">

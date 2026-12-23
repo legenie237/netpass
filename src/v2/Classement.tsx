@@ -101,7 +101,7 @@ export function Classement({ open, onClose }: { open: boolean; onClose: () => vo
                   </span>
                 </span>
                 <span className="flex flex-col items-end shrink-0">
-                  <b className="text-[14px] text-[#0f766e]">+{fcfa(r.gain)}</b>
+                  {r.gain > 0 ? <b className="text-[14px] text-[#0f766e]">+{fcfa(r.gain)}</b> : null}
                   <span className="text-[11px] text-slate-500">pour moi</span>
                 </span>
               </div>

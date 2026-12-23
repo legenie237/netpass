@@ -12,6 +12,7 @@ import {
   validateNetworkLimits,
   type NetworkLimits,
 } from './src/networkLimits.ts';
+import { cleForfait, prixReseauDepart } from './src/prixReseau.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -338,6 +339,8 @@ interface StoreData {
   // Netpass 2027 : commission fixe du vendeur (« fournisseur ») par forfait, clé = login du vendeur ('' = admin)
   commissions?: Record<string, CommissionGrid>;
   networkLimits?: NetworkLimits;
+  // 23/12 : prix fixes du réseau Netpass (clé = nom du forfait, le même chez l'admin et chez chaque vendeur)
+  prixReseau?: Record<string, number>;
 }
 interface CommissionGrid {
   default: number | null; // même montant pour tous les forfaits
@@ -350,6 +353,7 @@ interface Announcement {
   author_name: string;
   text: string;
   to_vendors?: boolean; // annonce de l'admin aussi envoyée aux vendeurs
+  to_network?: boolean; // 08/12 : à tout le réseau (tous les niveaux en dessous ; admin = tout le monde, vendeurs compris)
   created_at: number;
   read_by: string[];
 }
@@ -617,6 +621,7 @@ function hydrateStoreFromDisk(): StoreData {
         pauseLifts: raw.pauseLifts && typeof raw.pauseLifts === 'object' ? raw.pauseLifts : {},
         commissions: hydrateCommissions(raw.commissions, raw.priceGrids),
         networkLimits: normalizeNetworkLimits(raw.networkLimits),
+        prixReseau: prixPropres(raw.prixReseau),
         ...(raw.maintenance && typeof raw.maintenance === 'object'
           ? { maintenance: { enabled: raw.maintenance.enabled !== false, since: Number(raw.maintenance.since) || 0 } }
           : {}),
@@ -1128,11 +1133,24 @@ function supplierPrice(store: StoreData, owner: string | null | undefined, plan:
   const { minP, maxP } = planBounds(plan);
   return Math.min(Math.max(Math.round(Number(plan.wholesale_price || 0) + c), minP), maxP);
 }
+// 23/12 : réseau de l'admin : un seul prix fixe, du distributeur au revendeur.
+// Le réseau d'un vendeur n'est pas concerné (décision du 23/12 au soir) : le vendeur fixe ses prix et ses distributeurs gardent leur part.
+// Netpass encaisse ce montant ; chacun gagne en vendant plus cher à son client, hors de Netpass (plus de gains ni de retraits).
+function estReseauFixe(r: ResellerRecord | null | undefined): boolean {
+  return Boolean(r && !r.owner);
+}
+function prixFixeReseau(store: StoreData, plan: any): number {
+  const { def, minP, maxP } = planBounds(plan);
+  const v = store.prixReseau?.[cleForfait(plan.name)] ?? prixReseauDepart(plan.name) ?? supplierPrice(store, null, plan) ?? def;
+  // Jamais sous le prix Geny ni hors de la plage autorisée par Geny (sinon la vente serait refusée)
+  return Math.min(Math.max(Math.round(v), minP, Math.round(Number(plan.wholesale_price) || 0)), maxP);
+}
 function resellerBasePrice(store: StoreData, r: ResellerRecord | null | undefined, plan: any, depth = 0): number {
   const isFree = Boolean(plan.free) || plan.wholesale_price === 0;
   if (isFree) return 0;
   const { def, maxP } = planBounds(plan);
   if (!r) return def;
+  if (estReseauFixe(r)) return prixFixeReseau(store, plan);
   // Distributeur d'un réseau où la commission est réglée : il paie le prix fournisseur (ou plus si son vendeur l'a fixé)
   if (r.promoted && !r.parent) {
     const floor = supplierPrice(store, r.owner, plan);
@@ -1980,7 +1998,7 @@ app.use('/api', (req, res, next) => {
   if (!origin || origin === 'null') return next();
   let hote = '';
   try {
-    hote = new URL(origin).host.toLowerCase();
+    hote = new URL(origin).host.toLowerCase().replace(/\.(?=:|$)/, ''); // « netpass01.com. » = même site
   } catch {
     hote = '';
   }
@@ -2116,11 +2134,12 @@ app.get('/api/v1/portal/me', async (req, res) => {
     ...(reseller && !reseller.promoted ? { level: resellerLevel(store, reseller) } : {}),
     // 08/12 : les revendeurs simples n'ont plus de gains ni de retraits dans Netpass (ils gagnent directement auprès de leurs clients)
     ...(reseller?.parent ? { parent_name: store.resellers[reseller.parent]?.name || reseller.parent } : {}),
-    ...(reseller?.promoted
+    ...(reseller?.promoted && !estReseauFixe(reseller)
       ? { gains_enabled: true }
       : {}),
+    ...(estReseauFixe(reseller) ? { prix_fixe: true } : {}),
     // 20/12 : ancien sous-distributeur avec un reste de gains : page Argent jusqu'au dernier retrait
-    ...(reseller && !reseller.promoted && reseller.ancien_distributeur && (() => { const e = resellerEarnings(store, reseller.login); return e.available + e.pending > 0; })()
+    ...(reseller && peutViderSolde(reseller) && (() => { const e = resellerEarnings(store, reseller.login); return e.available + e.pending > 0; })()
       ? { retirable: true, gains_enabled: true }
       : {}),
     ...OFFICIAL_ASSETS,
@@ -2523,7 +2542,17 @@ app.post('/api/v1/codes/devices', requireAuth, async (req, res) => {
 });
 
 // ── Mes prix et mes gains (revendeur) ──
+// Comptes sans nouveaux gains qui peuvent encore retirer ce qui leur reste (dès 1 F) :
+// anciens sous-distributeurs (20/12) et distributeurs de l'admin passés au prix fixe (23/12)
+function peutViderSolde(r: ResellerRecord): boolean {
+  return r.promoted ? estReseauFixe(r) : Boolean(r.ancien_distributeur);
+}
 const MIN_WITHDRAWAL = 500;
+// Geny refuse un envoi de moins de 500 F, et un retrait bloqué met les ventes du vendeur en pause :
+// chez un vendeur le minimum reste 500 F (le petit reste se règle à la main) ; chez l'admin, il est payé à la main dès 1 F.
+function retraitMinimum(r: ResellerRecord): number {
+  return !r.owner && peutViderSolde(r) ? 1 : MIN_WITHDRAWAL;
+}
 const MAX_WITHDRAWAL = 50_000;
 
 app.get('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) => {
@@ -2563,6 +2592,7 @@ app.put('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) =
   const store = getStore();
   const me = session.role === 'reseller' ? store.resellers[session.login] : null;
   if (!me) return res.status(403).json({ error: 'Réservé aux revendeurs.', code: 'forbidden' });
+  if (estReseauFixe(me)) return res.status(403).json({ error: PRIX_FIXE_MSG, code: 'prix_fixe' });
   // 07/12 : distributeurs ET revendeurs simples fixent leur prix client (jamais sous ce qu'ils paient)
   const raw = req.body?.own_prices ?? req.body?.custom_prices;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -2624,7 +2654,7 @@ app.get('/api/v1/account/earnings', requireAuth, (req, res) => {
   return res.json({
     ...resellerEarnings(store, me.login),
     distributor: Boolean(me.promoted),
-    min_withdrawal: !me.promoted && me.ancien_distributeur ? 1 : MIN_WITHDRAWAL,
+    min_withdrawal: retraitMinimum(me),
     max_withdrawal: MAX_WITHDRAWAL,
     default_phone: me.payment_phones?.mtn || me.payment_phones?.orange || me.phone || '',
     withdrawals,
@@ -2638,7 +2668,11 @@ app.post('/api/v1/account/withdrawals', requireAuth, async (req, res) => {
   const me = session.role === 'reseller' ? store.resellers[session.login] : null;
   if (!me) return res.status(403).json({ error: 'Réservé aux revendeurs.', code: 'forbidden' });
   // 20/12 : un ancien sous-distributeur retire ce qui lui reste (même sous le minimum habituel)
-  const ancien = !me.promoted && Boolean(me.ancien_distributeur);
+  const ancien = peutViderSolde(me);
+  // 23/12 : prix fixe : plus de retraits une fois l'ancien solde vidé
+  if (estReseauFixe(me) && me.promoted && resellerEarnings(store, me.login).available <= 0) {
+    return res.status(403).json({ error: 'Il n’y a plus de retraits : vous payez le prix fixe Netpass et votre bénéfice, vous le prenez directement auprès de vos clients.', code: 'prix_fixe' });
+  }
   if (!me.promoted && !ancien) return res.status(403).json({ error: 'Les revendeurs simples ne retirent pas dans Netpass : votre bénéfice, vous le prenez directement auprès de vos clients.', code: 'simple_no_withdrawal' });
   const amount = Math.round(Number(req.body?.amount));
   const phone = normalizeCmPhone9(String(req.body?.phone || ''));
@@ -2646,8 +2680,8 @@ app.post('/api/v1/account/withdrawals', requireAuth, async (req, res) => {
     return res.status(422).json({ error: 'Numéro Mobile Money invalide (9 chiffres, commence par 6).', code: 'invalid_phone' });
   }
   const operator: 'mtn' | 'orange' | '' = matchesOperatorPrefix(phone, 'mtn') ? 'mtn' : matchesOperatorPrefix(phone, 'orange') ? 'orange' : '';
-  if (!Number.isFinite(amount) || amount < (ancien ? 1 : MIN_WITHDRAWAL)) {
-    return res.status(422).json({ error: `Montant minimum : ${ancien ? 1 : MIN_WITHDRAWAL} FCFA.`, code: 'amount_too_small' });
+  if (!Number.isFinite(amount) || amount < retraitMinimum(me)) {
+    return res.status(422).json({ error: `Montant minimum : ${retraitMinimum(me)} FCFA.`, code: 'amount_too_small' });
   }
   // Geny n'envoie pas plus de 50 000 F par retrait : au-delà, l'envoi échouait et mettait le vendeur en pause
   if (amount > MAX_WITHDRAWAL) {
@@ -2679,7 +2713,7 @@ app.post('/api/v1/account/withdrawals', requireAuth, async (req, res) => {
   saveStore(store, true);
   // Envoi direct par l'API Geny (POST /payouts), sans confirmation de personne :
   // revendeur d'un vendeur → compte Geny du vendeur ; distributeur de l'admin → compte de l'admin s'il a sa clé de retrait
-  const auto = Boolean(w.owner || payoutKeyFor(null));
+  const auto = w.amount >= MIN_WITHDRAWAL && Boolean(w.owner || payoutKeyFor(null));
   if (auto) {
     await sendPayout(w, 'auto');
   }
@@ -3286,7 +3320,7 @@ async function retryVendorPayouts() {
   autoRetrying = true;
   try {
     for (const w of Object.values(getStore().withdrawals || {})) {
-      if (w.status === 'pending' && payoutKeyFor(w.owner || null)) await sendPayout(w, 'auto');
+      if (w.status === 'pending' && w.amount >= MIN_WITHDRAWAL && payoutKeyFor(w.owner || null)) await sendPayout(w, 'auto');
     }
   } finally {
     autoRetrying = false;
@@ -4261,6 +4295,17 @@ function requireResellerManager(req: express.Request, res: express.Response, nex
       delete req.body.payment_phones;
     }
   } else return res.status(403).json({ error: 'Accès réservé.', code: 'forbidden' });
+  // 23/12 : réseau de l'admin au prix fixe : les prix envoyés avec un compte sont ignorés
+  if ((req as any).owner === null && url.includes('/resellers') && !url.includes('/resellers-prices') && req.body && typeof req.body === 'object') {
+    delete req.body.custom_prices;
+    delete req.body.base_prices;
+  }
+  next();
+}
+// 23/12 : dans le réseau de l'admin, personne ne fixe de prix par compte ou par rang (ni commission) : seul le prix fixe compte
+const PRIX_FIXE_MSG = 'Les prix du réseau Netpass sont fixes : ils se changent seulement dans « Prix du réseau Netpass » (administrateur).';
+function refuserSiPrixFixe(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (managerOwner(req) === null) return res.status(403).json({ error: PRIX_FIXE_MSG, code: 'prix_fixe' });
   next();
 }
 // Le compte et tout son réseau en dessous (2 niveaux)
@@ -4360,7 +4405,7 @@ app.get(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, async (req, res)
     warnings: await gridWarnings(store, req),
   });
 });
-app.put(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, async (req, res) => {
+app.put(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, refuserSiPrixFixe, async (req, res) => {
   const pick = (m: any) => (m && typeof m === 'object' && !Array.isArray(m) ? m : {});
   const rawCustom = pick(req.body?.custom_prices);
   const rawBase = pick(req.body?.base_prices);
@@ -4436,7 +4481,7 @@ app.get(COMMISSION_ROUTES, requireAuth, requireResellerManager, async (req, res)
     }),
   });
 });
-app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, (req, res) => {
+app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, refuserSiPrixFixe, (req, res) => {
   if (managerParent(req)) return res.status(403).json({ error: 'Réservé au vendeur.', code: 'forbidden' });
   const n = (v: any) => (v === null || v === '' || v === undefined ? null : Number(v));
   const def = n(req.body?.default);
@@ -4462,9 +4507,80 @@ app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, (req, res) => {
   return res.json({ ok: true });
 });
 
+// ── 23/12 : prix fixes du réseau de l'admin ──
+app.get('/api/v1/portal/admin/prix-reseau', requireAuth, requireAdmin, async (req, res) => {
+  const ctx = managerCtx(req);
+  if (!ctx) return res.status(409).json({ error: 'Ajoutez d’abord votre clé API.', code: 'vendor_key_missing' });
+  try {
+    const store = getStore();
+    const plans = ((await getLiveGenyPlans(false, ctx))?.data || []).filter((p: any) => !p.free && Number(p.wholesale_price) > 0);
+    return res.json({
+      plans: plans.map((p: any) => {
+        const { minP, maxP } = planBounds(p);
+        return { id: p.id, name: p.name, geny: Number(p.wholesale_price), min: Math.max(minP, Number(p.wholesale_price)), max: maxP, prix: prixFixeReseau(store, p) };
+      }),
+    });
+  } catch {
+    return res.status(502).json({ error: 'Catalogue momentanément indisponible, réessayez.', code: 'upstream_unavailable' });
+  }
+});
+app.put('/api/v1/portal/admin/prix-reseau', requireAuth, requireAdmin, async (req, res) => {
+  const raw = req.body?.prix;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return res.status(400).json({ error: 'Prix manquants.', code: 'invalid_price' });
+  let plans: any[] = [];
+  try {
+    plans = ((await getLiveGenyPlans(false, MAIN_CTX))?.data || []).filter((p: any) => !p.free && Number(p.wholesale_price) > 0);
+  } catch {
+    return res.status(502).json({ error: 'Catalogue momentanément indisponible, réessayez.', code: 'upstream_unavailable' });
+  }
+  const prix: Record<string, number> = {};
+  for (const p of plans) {
+    if (!Object.prototype.hasOwnProperty.call(raw, p.id)) continue;
+    const v = Math.round(Number(raw[p.id]));
+    const { minP, maxP } = planBounds(p);
+    const min = Math.max(minP, Number(p.wholesale_price));
+    if (!Number.isFinite(v) || v < min || v > maxP) {
+      return res.status(422).json({ error: `${p.name} : le prix doit être entre ${min} et ${maxP} F.`, code: 'invalid_price' });
+    }
+    prix[cleForfait(p.name)] = v;
+  }
+  if (!Object.keys(prix).length) return res.status(400).json({ error: 'Remplissez au moins un prix.', code: 'invalid_price' });
+  const store = getStore();
+  store.prixReseau = { ...(store.prixReseau || {}), ...prix };
+  saveStore(store, true);
+  return res.json({ ok: true });
+});
+
 // ── Annonces : un message envoyé à tous ses revendeurs (et aux vendeurs pour l'admin) ──
 const ANNOUNCE_ROUTES = ['/api/v1/portal/admin/announcements', '/api/v1/vendor/announcements', '/api/v1/reseller/announcements'];
+// Le compte r est-il en dessous de `parent` (à n'importe quel niveau) ?
+function sousDe(store: StoreData, r: ResellerRecord, parent: string): boolean {
+  let p = r.parent;
+  for (let i = 0; p && i < 5; i++) {
+    if (p === parent) return true;
+    p = store.resellers[p]?.parent;
+  }
+  return false;
+}
+function estDestinataire(store: StoreData, a: Announcement, role: 'reseller' | 'vendor', login: string): boolean {
+  const [owner, parent] = a.scope.split('|');
+  if (role === 'vendor') return !owner && !parent && Boolean(a.to_vendors || a.to_network);
+  const r = store.resellers[login];
+  if (!r) return false;
+  if (a.to_network) {
+    if (!owner && !parent) return true; // admin : tout le monde
+    if ((r.owner || '') !== owner) return false;
+    return parent ? sousDe(store, r, parent) : true;
+  }
+  return (r.owner || '') === owner && (parent ? r.parent === parent : !r.parent);
+}
 function announcementRecipients(store: StoreData, a: Announcement): string[] {
+  if (a.to_network) {
+    const list = Object.values(store.resellers).filter((r) => estDestinataire(store, a, 'reseller', r.login)).map((r) => r.login);
+    const [o, p] = a.scope.split('|');
+    if (!o && !p) list.push(...Object.keys(store.vendors));
+    return list;
+  }
   const [owner, parent] = a.scope.split('|');
   const list = Object.values(store.resellers)
     .filter((r) => (r.owner || '') === owner && (parent ? r.parent === parent : !r.parent))
@@ -4480,13 +4596,15 @@ app.get(ANNOUNCE_ROUTES, requireAuth, requireResellerManager, (req, res) => {
     .sort((a, b) => b.created_at - a.created_at)
     .map((a) => {
       const to = announcementRecipients(store, a);
-      return { id: a.id, text: a.text, created_at: a.created_at, to_vendors: Boolean(a.to_vendors), recipients: to.length, read: to.filter((l) => a.read_by.includes(l)).length };
+      return { id: a.id, text: a.text, created_at: a.created_at, to_vendors: Boolean(a.to_vendors), to_network: Boolean(a.to_network), recipients: to.length, read: to.filter((l) => a.read_by.includes(l)).length };
     });
-  return res.json({ announcements: list, recipients: directResellers(store, req).length, vendors: managerOwner(req) || managerParent(req) ? 0 : Object.keys(store.vendors).length });
+  const key2 = priceGridKey(req);
+  const reseau = announcementRecipients(store, { id: '', scope: key2, author_name: '', text: '', to_network: true, created_at: 0, read_by: [] }).length;
+  return res.json({ announcements: list, recipients: directResellers(store, req).length, network: reseau, vendors: managerOwner(req) || managerParent(req) ? 0 : Object.keys(store.vendors).length });
 });
 app.post(ANNOUNCE_ROUTES, requireAuth, requireResellerManager, (req, res) => {
   const session: SessionRecord = (req as any).session;
-  const text = String(req.body?.text || '').replace(/\r/g, '').trim().slice(0, 600);
+  const text = String(req.body?.text || '').replace(/\r/g, '').trim().slice(0, 1500);
   if (text.length < 2) return res.status(400).json({ error: 'Écrivez votre message.', code: 'empty' });
   const store = getStore();
   if (!store.announcements) store.announcements = {};
@@ -4499,6 +4617,7 @@ app.post(ANNOUNCE_ROUTES, requireAuth, requireResellerManager, (req, res) => {
     author_name: String(session.name || session.login).slice(0, 80),
     text,
     ...(session.role === 'admin' && req.body?.to_vendors ? { to_vendors: true } : {}),
+    ...(req.body?.to_network ? { to_network: true } : {}),
     created_at: Math.floor(Date.now() / 1000),
     read_by: [],
   };
@@ -4516,15 +4635,9 @@ app.delete(ANNOUNCE_ROUTES.map((r) => `${r}/:id`), requireAuth, requireResellerM
 });
 // Côté revendeur (ou vendeur) : les annonces reçues
 function announcementsFor(store: StoreData, session: SessionRecord): Announcement[] {
-  let keys: string[] = [];
-  if (session.role === 'reseller') {
-    const r = store.resellers[session.login];
-    if (!r) return [];
-    keys = [`${r.owner || ''}|${r.parent || ''}`];
-  } else if (session.role === 'vendor') keys = ['|'];
-  else return [];
+  if (session.role !== 'reseller' && session.role !== 'vendor') return [];
   return Object.values(store.announcements || {})
-    .filter((a) => keys.includes(a.scope) && (session.role !== 'vendor' || a.to_vendors))
+    .filter((a) => estDestinataire(store, a, session.role as 'reseller' | 'vendor', session.login))
     .sort((a, b) => b.created_at - a.created_at)
     .slice(0, 20);
 }
@@ -4769,7 +4882,7 @@ app.get(['/api/v1/portal/admin/resellers', '/api/v1/vendor/resellers', '/api/v1/
 
 // Prix d'un revendeur précis (en dehors du prix général) : ce qu'il paie par forfait, et ce que ça me rapporte
 // 07/12 : réutiliser les mêmes prix : ce que paie cette personne devient le prix « rien qu'à eux » d'une ou plusieurs autres
-app.post(['/api/v1/portal/admin/resellers/:login/copy-prices', '/api/v1/vendor/resellers/:login/copy-prices', '/api/v1/reseller/resellers/:login/copy-prices'], requireAuth, requireResellerManager, async (req, res) => {
+app.post(['/api/v1/portal/admin/resellers/:login/copy-prices', '/api/v1/vendor/resellers/:login/copy-prices', '/api/v1/reseller/resellers/:login/copy-prices'], requireAuth, requireResellerManager, refuserSiPrixFixe, async (req, res) => {
   const store = getStore();
   const src = scopedReseller(store, req, String(req.params.login || '').trim().toLowerCase());
   if (!src) return res.status(404).json({ error: 'Revendeur introuvable.' });
@@ -6557,7 +6670,8 @@ function resellerBotBounds(store: StoreData, r: ResellerRecord, plan: any) {
   const min = Math.min(resellerBasePrice(store, r, plan), maxP);
   // 15/12 : un DISTRIBUTEUR fixe ses prix bot (jamais sous le prix fixé par son vendeur) ; l'écart est son gain, à retirer dans « Argent ».
   // Un revendeur simple (règle du 08/12 : pas de gains dans Netpass) vend au prix fixé par son vendeur.
-  if (r.promoted) return { min, max: maxP, def: min };
+  // 23/12 : réseau de l'admin : le bot vend au prix fixe, même pour un distributeur.
+  if (r.promoted && !estReseauFixe(r)) return { min, max: maxP, def: min };
   return { min, max: min, def: min };
 }
 function botPlanPrice(store: StoreData, s: BotSeller, plan: any): number {
@@ -7577,8 +7691,14 @@ function qrTextOf(lib: any, msg: any): { text?: string; id?: string } | null {
   return {}; // image, audio, autocollant…
 }
 
+// Messages déjà traités (un message peut revenir après une reconnexion)
+const qrVus = new Set<string>();
+const WA_QR_RATTRAPAGE = 120;
 function qrOnMessages(sess: QrSession, lib: any, upsert: any) {
-  if (upsert?.type !== 'notify') return;
+  // 23/12 : WhatsApp coupe la liaison plusieurs fois par jour (3 s environ). Les messages reçus pendant ce temps arrivent
+  // ensuite en « append » : on y répond s'ils ont moins de 2 minutes (avant, ils étaient perdus et le bot restait muet).
+  const rattrapage = upsert?.type === 'append';
+  if (upsert?.type !== 'notify' && !rattrapage) return;
   const login = sess.login;
   const key = `qr:${login}`;
   const nowSec = Math.floor(Date.now() / 1000);
@@ -7590,6 +7710,8 @@ function qrOnMessages(sess: QrSession, lib: any, upsert: any) {
     const waId = pnJid && pnJid.endsWith('@s.whatsapp.net') ? pnJid.split(/[:@]/)[0].replace(/\D/g, '') : isLid ? `lid${remote.split(/[:@]/)[0].replace(/\D/g, '')}` : '';
     if (!waId) continue;
     const convo = `${key}|${waId}`;
+    // En « append » arrivent aussi les messages envoyés par le bot lui-même : ils ne doivent pas le mettre en pause
+    if (msg.key.fromMe && rattrapage) continue;
     if (msg.key.fromMe) {
       // Message écrit par le vendeur lui-même depuis son téléphone : le bot lui laisse la main
       if (msg.key.id && !qrBotSent.has(msg.key.id)) {
@@ -7600,6 +7722,7 @@ function qrOnMessages(sess: QrSession, lib: any, upsert: any) {
     }
     const ts = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
     if (ts && nowSec - ts > 300) continue;
+    if (rattrapage && (!ts || nowSec - ts > WA_QR_RATTRAPAGE)) continue;
     if ((qrPaused.get(convo) || 0) > nowSec) continue;
     // Bot coupé ou compte non prêt : on reste muet sur le numéro du vendeur
     const r = resolveBotSeller(login);
@@ -7607,6 +7730,13 @@ function qrOnMessages(sess: QrSession, lib: any, upsert: any) {
     const vote = qrPollVote(sess, lib, msg);
     const input = vote === undefined ? qrTextOf(lib, msg) : vote;
     if (!input) continue;
+    // Après la lecture : un message d'abord illisible revient ensuite avec le même identifiant
+    if (msg.key.id) {
+      const vu = `${login}|${msg.key.id}`;
+      if (qrVus.has(vu)) continue;
+      qrVus.add(vu);
+      if (qrVus.size > 5000) qrVus.delete(qrVus.values().next().value as string);
+    }
     // Le bot ne répond qu'aux commandes (menu, forfait, pass, codes, aide, appli…), au message du lien
     // « je veux acheter un forfait », ou pendant un échange en cours avec lui. Les autres messages
     // (amis, famille, clients qui discutent avec le vendeur) sont laissés au vendeur, sans réponse.
@@ -8194,8 +8324,8 @@ app.get('/api/v1/bot/me', requireAuth, async (req, res) => {
     code: `NP-${session.login}`,
     link: botLinkFor(session.login),
     enabled: settings.enabled,
-    can_set_prices: session.role !== 'reseller' || Boolean(store.resellers[session.login]?.promoted),
-    prices_note: session.role === 'reseller' && store.resellers[session.login]?.promoted ? 'reseller' : undefined,
+    can_set_prices: session.role !== 'reseller' || Boolean(store.resellers[session.login]?.promoted && !estReseauFixe(store.resellers[session.login])),
+    prices_note: session.role === 'reseller' && store.resellers[session.login]?.promoted && !estReseauFixe(store.resellers[session.login]) ? 'reseller' : undefined,
     status: r.seller ? 'ready' : r.reason,
     stats: { sales: ok.length, revenue: ok.reduce((t, o) => t + (Number(o.customer_price) || 0), 0), attempts: mine.length },
     plans: [],
