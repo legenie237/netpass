@@ -24,6 +24,8 @@ const TITRES: Record<Tab, string> = { accueil: 'Bonjour', vendre: 'Vendre un for
 function tabsPour(me: PortalMe): Tab[] {
   if (me.role === 'admin') return ['accueil', 'vendre', 'ventes', 'reseau', 'iphone', 'compte'];
   if (me.role === 'vendor') return ['accueil', 'vendre', 'ventes', 'reseau', 'iphone', 'compte'];
+  // 23/12 : réseau Netpass au prix fixe : la page Argent reste seulement pour vider un ancien solde
+  if (me.promoted && me.prix_fixe && !me.retirable) return ['accueil', 'vendre', 'ventes', 'reseau', 'iphone', 'compte'];
   if (me.promoted) return ['accueil', 'vendre', 'ventes', 'reseau', 'argent', 'iphone', 'compte'];
   // Ancien sous-distributeur : garde la page Argent tant qu'il lui reste des gains à retirer
   if (me.retirable) return ['accueil', 'vendre', 'ventes', 'argent', 'iphone', 'compte'];
@@ -157,11 +159,11 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
         ) : tab === 'vendre' ? (
           <Vendre key={recharge} me={me} onPhonesSaved={onRefresh} recharger={recharge > 0} planInitial={recharge < 0 ? planChoisi : ''} />
         ) : tab === 'ventes' ? (
-          <Ventes showGain={me.role !== 'reseller' || Boolean(me.promoted)} />
+          <Ventes showGain={me.role !== 'reseller' || Boolean(me.promoted && !me.prix_fixe)} />
         ) : tab === 'reseau' ? (
           <Reseau key={recherche} me={me} ouvrirAjout={ajout} onAjoutOuvert={() => setAjout(false)} rechercheInitiale={recherche} />
         ) : tab === 'argent' ? (
-          <Argent />
+          <Argent prixFixe={Boolean(me.prix_fixe)} />
         ) : tab === 'iphone' ? (
           me.role === 'admin' ? (
             <IphoneNpvAdminPanel lang={document.documentElement.lang === 'en' ? 'en' : 'fr'} onUnauthorized={() => onDeconnecte()} />

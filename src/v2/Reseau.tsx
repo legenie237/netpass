@@ -38,6 +38,7 @@ function base(me: PortalMe) {
 
 export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' }: { me: PortalMe; ouvrirAjout?: boolean; onAjoutOuvert?: () => void; rechercheInitiale?: string }) {
   const estDistrib = me.role === 'reseller';
+  const fixe = me.role === 'admin' || Boolean(me.prix_fixe); // réseau Netpass : même prix fixe pour tous
   const [liste, setListe] = useState<Revendeur[] | null>(null);
   const [err, setErr] = useState('');
   const [onglet, setOnglet] = useState<'vendeurs' | 'distrib' | 'simples'>(estDistrib ? 'simples' : me.role === 'admin' && !rechercheInitiale ? 'vendeurs' : 'distrib');
@@ -98,7 +99,11 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' 
       {q.trim() && !estDistrib ? <p className="m-0 text-[12px] text-slate-500">Résultats dans tout mon réseau (distributeurs et revendeurs simples).</p> : null}
       {q.trim() ? null : (<>
       <p className="m-0 text-[13px] text-slate-600">
-        {estDistrib
+        {fixe
+          ? estDistrib
+            ? 'Tout le monde paie le même prix fixe Netpass. Chacun gagne en vendant plus cher à son client.'
+            : 'Tout le réseau paie le prix fixe Netpass (Compte › Prix du réseau Netpass). Toute la marge au-dessus de Geny est pour vous.'
+          : estDistrib
           ? 'Ils paient le prix que vous fixez. Vous gagnez la différence.'
           : onglet === 'distrib'
             ? 'Chacun paie le prix que vous lui fixez. Il gagne sur ses revendeurs.'
@@ -164,7 +169,12 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' 
                 </span>
               </span>
               <span className="flex flex-col items-end shrink-0">
-                {r.promoted && r.earnings ? (
+                {fixe && estDistrib ? (
+                  <>
+                    <b className="text-[14px]">{fcfa(r.stats.revenue_fcfa)}</b>
+                    <span className="text-[11px] text-slate-500">vendu</span>
+                  </>
+                ) : r.promoted && r.earnings && (!fixe || r.earnings.available + (r.earnings.pending || 0) > 0) ? (
                   <>
                     <b className="text-[14px]">{fcfa(estDistrib ? r.earnings.earned : r.earnings.available + (r.earnings.pending || 0))}</b>
                     <span className="text-[11px] text-slate-500">{estDistrib ? 'ses gains' : 'à lui verser'}</span>
@@ -207,6 +217,7 @@ function Ajouter({ me, limites, open, onClose, onCree, defaultDistrib }: { me: P
   // Seuls les distributeurs de l'admin peuvent nommer des sous-distributeurs (limite renvoyée par le serveur)
   const peutDistrib = me.role !== 'reseller' || (limites?.distributeurs ?? 0) > 0; // 21/12 : distributeurs de l'admin seulement
   const motDistrib = me.role === 'reseller' ? 'Sous-distributeur' : 'Distributeur';
+  const fixe = me.role === 'admin' || Boolean(me.prix_fixe);
   useEffect(() => {
     if (open) {
       setDistrib(defaultDistrib);
@@ -272,8 +283,8 @@ function Ajouter({ me, limites, open, onClose, onCree, defaultDistrib }: { me: P
           {peutDistrib ? (
             <div className="grid grid-cols-2 gap-2">
               {[
-                { v: false, t: 'Revendeur simple', s: 'paie juste le forfait' },
-                { v: true, t: motDistrib, s: 'gagne et retire' },
+                { v: false, t: 'Revendeur simple', s: fixe ? 'vend seulement' : 'paie juste le forfait' },
+                { v: true, t: motDistrib, s: fixe ? 'a ses propres revendeurs' : 'gagne et retire' },
               ].map((o) => (
                 <button
                   key={String(o.v)}
@@ -341,6 +352,7 @@ function Fiche({ me, limites, r, onClose, onChange }: { me: PortalMe; limites: L
   }
   const peutPromouvoir = me.role !== 'reseller' || (limites?.distributeurs ?? 0) > 0; // 21/12 : distributeurs de l'admin seulement
   const motDistrib = me.role === 'reseller' ? 'sous-distributeur' : 'distributeur';
+  const fixe = me.role === 'admin' || Boolean(me.prix_fixe);
   if (prix)
     return (
       <Sheet open={Boolean(r)} onClose={onClose} title={`Prix de ${r.name}`}>
@@ -363,7 +375,7 @@ function Fiche({ me, limites, r, onClose, onChange }: { me: PortalMe; limites: L
           <dt className="text-[12px] text-slate-500">Encaissé</dt>
           <dd className="m-0 font-semibold">{fcfa(r.stats.revenue_fcfa)}</dd>
         </div>
-        {r.promoted && r.earnings ? (
+        {r.promoted && r.earnings && (!fixe || r.earnings.available + (r.earnings.pending || 0) > 0) ? (
           <>
             <div>
               <dt className="text-[12px] text-slate-500">Ses gains</dt>
@@ -405,7 +417,7 @@ function Fiche({ me, limites, r, onClose, onChange }: { me: PortalMe; limites: L
       {modif ? <PartagerInfos infos={modif} titre="Numéros changés. Envoyez-lui ses informations à jour." /> : null}
       {err ? <Alert>{err}</Alert> : null}
       <div className="flex flex-col gap-2">
-        <Button onClick={() => setPrix(true)}>Modifier ses prix</Button>
+        {fixe ? null : <Button onClick={() => setPrix(true)}>Modifier ses prix</Button>}
         <ChangerNumero
           url={`${base(me)}/${encodeURIComponent(r.login)}`}
           infos={infos}

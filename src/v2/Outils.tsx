@@ -17,9 +17,10 @@ const BulkPricesPanel = lazy(() => import('../components/BulkPricesPanel').then(
 const EspaceApi = lazy(() => import('./EspaceApi').then((m) => ({ default: m.EspaceApi })));
 const VerifierCode = lazy(() => import('./EspaceApi').then((m) => ({ default: m.VerifierCode })));
 const MesPrix = lazy(() => import('./MesPrix').then((m) => ({ default: m.MesPrix })));
+const PrixReseau = lazy(() => import('./PrixReseau').then((m) => ({ default: m.PrixReseau })));
 const AnnouncePanel = lazy(() => import('../components/AnnouncePanel').then((m) => ({ default: m.AnnouncePanel })));
 
-export type OutilId = 'geny' | 'bot' | 'argent' | 'cle' | 'prix' | 'mesprix' | 'annonces';
+export type OutilId = 'geny' | 'bot' | 'argent' | 'cle' | 'prix' | 'prixreseau' | 'mesprix' | 'annonces';
 
 export interface Outil {
   id: OutilId;
@@ -35,7 +36,7 @@ export function outilsDe(me: PortalMe): Outil[] {
       { id: 'geny', titre: 'Espace API et clé de retrait', sous: 'Compte Geny, clé de retrait, webhook, vérifier un code, commandes' },
       bot,
       { id: 'argent', titre: 'Argent et retraits', sous: 'Mon compte, retraits des distributeurs, dettes des vendeurs' },
-      { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
+      { id: 'prixreseau', titre: 'Prix du réseau Netpass', sous: 'Le prix fixe de chaque forfait, du distributeur au revendeur' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
   if (me.role === 'vendor')
@@ -50,7 +51,8 @@ export function outilsDe(me: PortalMe): Outil[] {
   if (me.promoted)
     return [
       botRevendeur,
-      { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
+      // Réseau Netpass (23/12) : prix fixes, rien à régler
+      ...(me.prix_fixe ? [] : [{ id: 'prix' as const, titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' }]),
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
   // 08/12 : un revendeur ou distributeur paie le prix fixé au-dessus de lui ; pas de « prix de vente » à régler ici
@@ -99,6 +101,8 @@ function contenu(me: PortalMe, id: OutilId, onRefresh: () => void) {
       return <MesPrix />;
     case 'prix':
       return <BulkPricesPanel lang="fr" base={base} promoted={me.role === 'reseller'} />;
+    case 'prixreseau':
+      return <PrixReseau />;
     case 'annonces':
       return <AnnouncePanel lang="fr" base={base} admin={me.role === 'admin'} />;
   }
@@ -126,7 +130,7 @@ export function PageOutil({ me, outil, onClose, onRefresh }: { me: PortalMe; out
       </header>
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-xl lg:max-w-3xl mx-auto p-3 lg:p-8 pb-10">
-          <div className={outil.id === 'geny' ? 'flex flex-col gap-4' : sombre ? 'np-module text-white flex flex-col gap-4' : 'np-module flex flex-col gap-4'}>
+          <div className={outil.id === 'geny' || outil.id === 'prixreseau' ? 'flex flex-col gap-4' : sombre ? 'np-module text-white flex flex-col gap-4' : 'np-module flex flex-col gap-4'}>
             <Suspense
               fallback={
                 <div className="py-10 flex justify-center">
