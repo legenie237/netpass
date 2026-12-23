@@ -12,6 +12,7 @@ interface Annonce {
 }
 const LONG = 220; // au-delà, on replie avec « Lire la suite »
 const JOURS = 14; // les vieilles annonces non lues ne reviennent pas
+const DEPUIS = Date.UTC(2026, 11, 23) / 1000; // avant le 23/12 l'accueil n'affichait pas les annonces : ne pas ressortir les anciennes
 
 export function AnnoncesRecues({ className = '' }: { className?: string }) {
   const [liste, setListe] = useState<Annonce[]>([]);
@@ -19,7 +20,7 @@ export function AnnoncesRecues({ className = '' }: { className?: string }) {
   useEffect(() => {
     const charger = () =>
       api<{ announcements: Annonce[] }>('/api/v1/account/announcements')
-        .then((r) => setListe(r.announcements.filter((a) => !a.read && a.created_at > Date.now() / 1000 - JOURS * 86400)))
+        .then((r) => setListe(r.announcements.filter((a) => !a.read && a.created_at > Math.max(DEPUIS, Date.now() / 1000 - JOURS * 86400))))
         .catch(() => undefined);
     charger();
     const h = setInterval(charger, 5 * 60 * 1000);
