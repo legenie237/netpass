@@ -12,7 +12,7 @@ import {
   validateNetworkLimits,
   type NetworkLimits,
 } from './src/networkLimits.ts';
-import { prixReseauDepart } from './src/prixReseau.ts';
+import { cleForfait, prixReseauDepart } from './src/prixReseau.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -339,7 +339,7 @@ interface StoreData {
   // Netpass 2027 : commission fixe du vendeur (« fournisseur ») par forfait, clé = login du vendeur ('' = admin)
   commissions?: Record<string, CommissionGrid>;
   networkLimits?: NetworkLimits;
-  // 23/12 : prix fixes du réseau Netpass (réseau direct de l'admin), par forfait
+  // 23/12 : prix fixes du réseau Netpass (clé = nom du forfait, le même chez l'admin et chez chaque vendeur)
   prixReseau?: Record<string, number>;
 }
 interface CommissionGrid {
@@ -1132,14 +1132,15 @@ function supplierPrice(store: StoreData, owner: string | null | undefined, plan:
   const { minP, maxP } = planBounds(plan);
   return Math.min(Math.max(Math.round(Number(plan.wholesale_price || 0) + c), minP), maxP);
 }
-// 23/12 : réseau Netpass (comptes de l'admin, pas ceux d'un vendeur) : un seul prix fixe, du distributeur au revendeur.
+// 23/12 : un seul prix fixe pour tous les distributeurs, sous-distributeurs et revendeurs, chez l'admin comme chez les vendeurs
+// (choix de Ngangni). Les vendeurs et l'admin gardent leurs propres prix de vente.
 // Netpass encaisse ce montant ; chacun gagne en vendant plus cher à son client, hors de Netpass (plus de gains ni de retraits).
 function estReseauFixe(r: ResellerRecord | null | undefined): boolean {
-  return Boolean(r && !r.owner);
+  return Boolean(r);
 }
 function prixFixeReseau(store: StoreData, plan: any): number {
   const { def, minP, maxP } = planBounds(plan);
-  const v = store.prixReseau?.[plan.id] ?? prixReseauDepart(plan.name) ?? supplierPrice(store, null, plan) ?? def;
+  const v = store.prixReseau?.[cleForfait(plan.name)] ?? prixReseauDepart(plan.name) ?? supplierPrice(store, null, plan) ?? def;
   // Jamais sous le prix Geny ni hors de la plage autorisée par Geny (sinon la vente serait refusée)
   return Math.min(Math.max(Math.round(v), minP, Math.round(Number(plan.wholesale_price) || 0)), maxP);
 }
@@ -2541,11 +2542,16 @@ app.post('/api/v1/codes/devices', requireAuth, async (req, res) => {
 
 // ── Mes prix et mes gains (revendeur) ──
 // Comptes sans nouveaux gains qui peuvent encore retirer ce qui leur reste (dès 1 F) :
-// anciens sous-distributeurs (20/12) et distributeurs du réseau Netpass passés au prix fixe (23/12)
+// anciens sous-distributeurs (20/12) et distributeurs passés au prix fixe (23/12)
 function peutViderSolde(r: ResellerRecord): boolean {
   return r.promoted ? estReseauFixe(r) : Boolean(r.ancien_distributeur);
 }
 const MIN_WITHDRAWAL = 500;
+// Geny refuse un envoi de moins de 500 F, et un retrait bloqué met les ventes du vendeur en pause :
+// chez un vendeur le minimum reste 500 F (le petit reste se règle à la main) ; chez l'admin, il est payé à la main dès 1 F.
+function retraitMinimum(r: ResellerRecord): number {
+  return !r.owner && peutViderSolde(r) ? 1 : MIN_WITHDRAWAL;
+}
 const MAX_WITHDRAWAL = 50_000;
 
 app.get('/api/v1/account/prices', requireAuth, resolveApiCtx, async (req, res) => {
@@ -2647,7 +2653,7 @@ app.get('/api/v1/account/earnings', requireAuth, (req, res) => {
   return res.json({
     ...resellerEarnings(store, me.login),
     distributor: Boolean(me.promoted),
-    min_withdrawal: peutViderSolde(me) ? 1 : MIN_WITHDRAWAL,
+    min_withdrawal: retraitMinimum(me),
     max_withdrawal: MAX_WITHDRAWAL,
     default_phone: me.payment_phones?.mtn || me.payment_phones?.orange || me.phone || '',
     withdrawals,
@@ -2673,8 +2679,8 @@ app.post('/api/v1/account/withdrawals', requireAuth, async (req, res) => {
     return res.status(422).json({ error: 'Numéro Mobile Money invalide (9 chiffres, commence par 6).', code: 'invalid_phone' });
   }
   const operator: 'mtn' | 'orange' | '' = matchesOperatorPrefix(phone, 'mtn') ? 'mtn' : matchesOperatorPrefix(phone, 'orange') ? 'orange' : '';
-  if (!Number.isFinite(amount) || amount < (ancien ? 1 : MIN_WITHDRAWAL)) {
-    return res.status(422).json({ error: `Montant minimum : ${ancien ? 1 : MIN_WITHDRAWAL} FCFA.`, code: 'amount_too_small' });
+  if (!Number.isFinite(amount) || amount < retraitMinimum(me)) {
+    return res.status(422).json({ error: `Montant minimum : ${retraitMinimum(me)} FCFA.`, code: 'amount_too_small' });
   }
   // Geny n'envoie pas plus de 50 000 F par retrait : au-delà, l'envoi échouait et mettait le vendeur en pause
   if (amount > MAX_WITHDRAWAL) {
@@ -2706,7 +2712,7 @@ app.post('/api/v1/account/withdrawals', requireAuth, async (req, res) => {
   saveStore(store, true);
   // Envoi direct par l'API Geny (POST /payouts), sans confirmation de personne :
   // revendeur d'un vendeur → compte Geny du vendeur ; distributeur de l'admin → compte de l'admin s'il a sa clé de retrait
-  const auto = Boolean(w.owner || payoutKeyFor(null));
+  const auto = w.amount >= MIN_WITHDRAWAL && Boolean(w.owner || payoutKeyFor(null));
   if (auto) {
     await sendPayout(w, 'auto');
   }
@@ -3313,7 +3319,7 @@ async function retryVendorPayouts() {
   autoRetrying = true;
   try {
     for (const w of Object.values(getStore().withdrawals || {})) {
-      if (w.status === 'pending' && payoutKeyFor(w.owner || null)) await sendPayout(w, 'auto');
+      if (w.status === 'pending' && w.amount >= MIN_WITHDRAWAL && payoutKeyFor(w.owner || null)) await sendPayout(w, 'auto');
     }
   } finally {
     autoRetrying = false;
@@ -4288,18 +4294,17 @@ function requireResellerManager(req: express.Request, res: express.Response, nex
       delete req.body.payment_phones;
     }
   } else return res.status(403).json({ error: 'Accès réservé.', code: 'forbidden' });
-  // 23/12 : réseau Netpass au prix fixe : les prix envoyés avec un compte sont ignorés
-  if ((req as any).owner === null && url.includes('/resellers') && !url.includes('/resellers-prices') && req.body && typeof req.body === 'object') {
+  // 23/12 : prix fixes : les prix envoyés avec un compte sont ignorés
+  if (url.includes('/resellers') && !url.includes('/resellers-prices') && req.body && typeof req.body === 'object') {
     delete req.body.custom_prices;
     delete req.body.base_prices;
   }
   next();
 }
-// 23/12 : dans le réseau Netpass, personne ne fixe de prix par compte ou par rang : seul le prix fixe compte
+// 23/12 : personne ne fixe de prix par compte ou par rang (ni commission) : seul le prix fixe compte
 const PRIX_FIXE_MSG = 'Les prix du réseau Netpass sont fixes : ils se changent seulement dans « Prix du réseau Netpass » (administrateur).';
-function refuserSiPrixFixe(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (managerOwner(req) === null) return res.status(403).json({ error: PRIX_FIXE_MSG, code: 'prix_fixe' });
-  next();
+function refuserPrixFixe(_req: express.Request, res: express.Response) {
+  return res.status(403).json({ error: PRIX_FIXE_MSG, code: 'prix_fixe' });
 }
 // Le compte et tout son réseau en dessous (2 niveaux)
 function descendantsOf(store: StoreData, login: string): Set<string> {
@@ -4398,7 +4403,7 @@ app.get(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, async (req, res)
     warnings: await gridWarnings(store, req),
   });
 });
-app.put(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, refuserSiPrixFixe, async (req, res) => {
+app.put(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, refuserPrixFixe, async (req, res) => {
   const pick = (m: any) => (m && typeof m === 'object' && !Array.isArray(m) ? m : {});
   const rawCustom = pick(req.body?.custom_prices);
   const rawBase = pick(req.body?.base_prices);
@@ -4474,7 +4479,7 @@ app.get(COMMISSION_ROUTES, requireAuth, requireResellerManager, async (req, res)
     }),
   });
 });
-app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, refuserSiPrixFixe, (req, res) => {
+app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, refuserPrixFixe, (req, res) => {
   if (managerParent(req)) return res.status(403).json({ error: 'Réservé au vendeur.', code: 'forbidden' });
   const n = (v: any) => (v === null || v === '' || v === undefined ? null : Number(v));
   const def = n(req.body?.default);
@@ -4500,11 +4505,13 @@ app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, refuserSiPrixFix
   return res.json({ ok: true });
 });
 
-// ── 23/12 : prix fixes du réseau Netpass (admin seulement) ──
-app.get('/api/v1/portal/admin/prix-reseau', requireAuth, requireAdmin, async (_req, res) => {
+// ── 23/12 : prix fixes du réseau Netpass (réglés par l'admin, lus par les vendeurs) ──
+app.get(['/api/v1/portal/admin/prix-reseau', '/api/v1/vendor/prix-reseau'], requireAuth, requireResellerManager, async (req, res) => {
+  const ctx = managerCtx(req);
+  if (!ctx) return res.status(409).json({ error: 'Ajoutez d’abord votre clé API.', code: 'vendor_key_missing' });
   try {
     const store = getStore();
-    const plans = ((await getLiveGenyPlans(false, MAIN_CTX))?.data || []).filter((p: any) => !p.free && Number(p.wholesale_price) > 0);
+    const plans = ((await getLiveGenyPlans(false, ctx))?.data || []).filter((p: any) => !p.free && Number(p.wholesale_price) > 0);
     return res.json({
       plans: plans.map((p: any) => {
         const { minP, maxP } = planBounds(p);
@@ -4533,7 +4540,7 @@ app.put('/api/v1/portal/admin/prix-reseau', requireAuth, requireAdmin, async (re
     if (!Number.isFinite(v) || v < min || v > maxP) {
       return res.status(422).json({ error: `${p.name} : le prix doit être entre ${min} et ${maxP} F.`, code: 'invalid_price' });
     }
-    prix[p.id] = v;
+    prix[cleForfait(p.name)] = v;
   }
   if (!Object.keys(prix).length) return res.status(400).json({ error: 'Remplissez au moins un prix.', code: 'invalid_price' });
   const store = getStore();
@@ -4849,7 +4856,7 @@ app.get(['/api/v1/portal/admin/resellers', '/api/v1/vendor/resellers', '/api/v1/
 
 // Prix d'un revendeur précis (en dehors du prix général) : ce qu'il paie par forfait, et ce que ça me rapporte
 // 07/12 : réutiliser les mêmes prix : ce que paie cette personne devient le prix « rien qu'à eux » d'une ou plusieurs autres
-app.post(['/api/v1/portal/admin/resellers/:login/copy-prices', '/api/v1/vendor/resellers/:login/copy-prices', '/api/v1/reseller/resellers/:login/copy-prices'], requireAuth, requireResellerManager, refuserSiPrixFixe, async (req, res) => {
+app.post(['/api/v1/portal/admin/resellers/:login/copy-prices', '/api/v1/vendor/resellers/:login/copy-prices', '/api/v1/reseller/resellers/:login/copy-prices'], requireAuth, requireResellerManager, refuserPrixFixe, async (req, res) => {
   const store = getStore();
   const src = scopedReseller(store, req, String(req.params.login || '').trim().toLowerCase());
   if (!src) return res.status(404).json({ error: 'Revendeur introuvable.' });
@@ -6637,7 +6644,7 @@ function resellerBotBounds(store: StoreData, r: ResellerRecord, plan: any) {
   const min = Math.min(resellerBasePrice(store, r, plan), maxP);
   // 15/12 : un DISTRIBUTEUR fixe ses prix bot (jamais sous le prix fixé par son vendeur) ; l'écart est son gain, à retirer dans « Argent ».
   // Un revendeur simple (règle du 08/12 : pas de gains dans Netpass) vend au prix fixé par son vendeur.
-  // 23/12 : réseau Netpass : le bot vend au prix fixe, même pour un distributeur.
+  // 23/12 : le bot vend au prix fixe, même pour un distributeur.
   if (r.promoted && !estReseauFixe(r)) return { min, max: maxP, def: min };
   return { min, max: min, def: min };
 }

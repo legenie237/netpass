@@ -1,5 +1,5 @@
-// 23/12 : prix fixes du réseau Netpass (distributeurs, sous-distributeurs et revendeurs de l'admin).
-// Tout le monde paie le même montant ; chacun ajoute sa marge auprès de son client. Les vendeurs et leur réseau ne sont pas concernés.
+// 23/12 : prix fixes du réseau Netpass (distributeurs, sous-distributeurs et revendeurs, chez l'admin comme chez les vendeurs).
+// Tout le monde paie le même montant ; chacun ajoute sa marge auprès de son client. Les vendeurs eux-mêmes ne sont pas concernés.
 // Prix de départ demandés par Ngangni, par nom de forfait ; l'admin peut les changer dans Compte > Prix du réseau Netpass.
 export const PRIX_RESEAU_DEPART: Record<string, number> = {
   'pass flash': 150,

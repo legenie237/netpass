@@ -60,7 +60,7 @@ export interface PortalMe {
   parent_name?: string;
   gains_enabled?: boolean;
   retirable?: boolean;
-  prix_fixe?: boolean; // réseau Netpass (23/12) : prix fixe, pas de gains ni de retraits
+  prix_fixe?: boolean; // distributeurs et revendeurs (23/12) : prix fixe, pas de gains ni de retraits
 }
 
 export interface Plan {

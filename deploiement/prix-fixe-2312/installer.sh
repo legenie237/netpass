@@ -1,5 +1,6 @@
-# Mise à jour Netpass du 23/12 : prix fixes du réseau Netpass (distributeurs, sous-distributeurs, revendeurs de l'admin),
-# plus de retraits pour eux (sauf pour vider un ancien solde). Rien ne change chez les vendeurs ni dans leur réseau.
+# Mise à jour Netpass du 23/12 : prix fixes pour tous les distributeurs, sous-distributeurs et revendeurs,
+# chez l'admin comme chez les vendeurs ; plus de retraits pour eux (sauf pour vider un ancien solde).
+# Les vendeurs gardent leurs propres prix de vente.
 # À lancer après le clone dans /tmp/nprepo.
 set -e
 R=/tmp/nprepo
