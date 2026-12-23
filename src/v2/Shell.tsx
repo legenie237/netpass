@@ -1,5 +1,6 @@
 // Nouvelle interface Netpass 2027 : en-tête, écrans, menu du bas adapté au rôle
 import { ReglePub } from './ReglePub';
+import { AnnoncesRecues } from './AnnoncesRecues';
 import React, { useEffect, useState } from 'react';
 import type { PortalMe } from '../types';
 import { Accueil } from './Accueil';
@@ -141,6 +142,7 @@ export function Shell({ me, onRefresh, onDeconnecte }: { me: PortalMe; onAncienn
       <div className="lg:pl-64">
       <main className="np-principal max-w-xl lg:max-w-4xl mx-auto px-4 lg:px-8 pt-4 lg:pt-6 pb-40 lg:pb-12">
         {me.role !== 'admin' && (tab === 'accueil' || tab === 'vendre') ? <ReglePub className="mb-4" /> : null}
+        {me.role !== 'admin' && tab === 'accueil' ? <AnnoncesRecues className="mb-4" /> : null}
         {vendeurSansCle && tab !== 'compte' ? (
           <div className="flex flex-col gap-3">
             <Alert tone="amber">Pour vendre, ajoutez d’abord votre clé API Geny.</Alert>
