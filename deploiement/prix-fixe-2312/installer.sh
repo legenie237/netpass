@@ -10,7 +10,10 @@ F="server.ts src/components/WhatsAppBotCard.tsx src/types.ts src/v2/Accueil.tsx 
 N="src/prixReseau.ts src/v2/PrixReseau.tsx"
 # Les fichiers remplacés doivent être exactement ceux du 21/12 (les fichiers iPhone ne sont pas touchés)
 [ "$(md5sum $F | cut -c1-8 | tr '\n' ' ')" = "4fceb7d2 61060a10 baaa719a 5c4a9a23 ca97eaf4 d8deb948 ab9aad0a b1a3eaa6 f0c11cb7 8d9c2e5e " ] || { echo "CODE EN LIGNE DIFFERENT : rien change"; md5sum $F; exit 1; }
-S=/root/netpass-avant-prix-fixe-2312; mkdir -p $S
+S=/root/netpass-avant-prix-fixe-2312
+[ ! -e $S ] || mv $S $S-$(date +%H%M%S)
+mkdir -p $S
+chown -R netpass:netpass dist
 tar -czf $S/app.tgz --exclude=node_modules --exclude=.data -C /opt/netpass app
 node -e "const {DatabaseSync}=require('node:sqlite');new DatabaseSync('.data/netpass.db').exec(\"VACUUM INTO '$S/netpass.db'\")" 2>/dev/null
 chmod 600 $S/netpass.db
