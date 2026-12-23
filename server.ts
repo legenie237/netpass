@@ -1133,11 +1133,11 @@ function supplierPrice(store: StoreData, owner: string | null | undefined, plan:
   const { minP, maxP } = planBounds(plan);
   return Math.min(Math.max(Math.round(Number(plan.wholesale_price || 0) + c), minP), maxP);
 }
-// 23/12 : un seul prix fixe pour tous les distributeurs, sous-distributeurs et revendeurs, chez l'admin comme chez les vendeurs
-// (choix de Ngangni). Les vendeurs et l'admin gardent leurs propres prix de vente.
+// 23/12 : réseau de l'admin : un seul prix fixe, du distributeur au revendeur.
+// Le réseau d'un vendeur n'est pas concerné (décision du 23/12 au soir) : le vendeur fixe ses prix et ses distributeurs gardent leur part.
 // Netpass encaisse ce montant ; chacun gagne en vendant plus cher à son client, hors de Netpass (plus de gains ni de retraits).
 function estReseauFixe(r: ResellerRecord | null | undefined): boolean {
-  return Boolean(r);
+  return Boolean(r && !r.owner);
 }
 function prixFixeReseau(store: StoreData, plan: any): number {
   const { def, minP, maxP } = planBounds(plan);
@@ -1998,7 +1998,7 @@ app.use('/api', (req, res, next) => {
   if (!origin || origin === 'null') return next();
   let hote = '';
   try {
-    hote = new URL(origin).host.toLowerCase();
+    hote = new URL(origin).host.toLowerCase().replace(/\.(?=:|$)/, ''); // « netpass01.com. » = même site
   } catch {
     hote = '';
   }
@@ -2543,7 +2543,7 @@ app.post('/api/v1/codes/devices', requireAuth, async (req, res) => {
 
 // ── Mes prix et mes gains (revendeur) ──
 // Comptes sans nouveaux gains qui peuvent encore retirer ce qui leur reste (dès 1 F) :
-// anciens sous-distributeurs (20/12) et distributeurs passés au prix fixe (23/12)
+// anciens sous-distributeurs (20/12) et distributeurs de l'admin passés au prix fixe (23/12)
 function peutViderSolde(r: ResellerRecord): boolean {
   return r.promoted ? estReseauFixe(r) : Boolean(r.ancien_distributeur);
 }
@@ -4295,17 +4295,18 @@ function requireResellerManager(req: express.Request, res: express.Response, nex
       delete req.body.payment_phones;
     }
   } else return res.status(403).json({ error: 'Accès réservé.', code: 'forbidden' });
-  // 23/12 : prix fixes : les prix envoyés avec un compte sont ignorés
-  if (url.includes('/resellers') && !url.includes('/resellers-prices') && req.body && typeof req.body === 'object') {
+  // 23/12 : réseau de l'admin au prix fixe : les prix envoyés avec un compte sont ignorés
+  if ((req as any).owner === null && url.includes('/resellers') && !url.includes('/resellers-prices') && req.body && typeof req.body === 'object') {
     delete req.body.custom_prices;
     delete req.body.base_prices;
   }
   next();
 }
-// 23/12 : personne ne fixe de prix par compte ou par rang (ni commission) : seul le prix fixe compte
+// 23/12 : dans le réseau de l'admin, personne ne fixe de prix par compte ou par rang (ni commission) : seul le prix fixe compte
 const PRIX_FIXE_MSG = 'Les prix du réseau Netpass sont fixes : ils se changent seulement dans « Prix du réseau Netpass » (administrateur).';
-function refuserPrixFixe(_req: express.Request, res: express.Response) {
-  return res.status(403).json({ error: PRIX_FIXE_MSG, code: 'prix_fixe' });
+function refuserSiPrixFixe(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (managerOwner(req) === null) return res.status(403).json({ error: PRIX_FIXE_MSG, code: 'prix_fixe' });
+  next();
 }
 // Le compte et tout son réseau en dessous (2 niveaux)
 function descendantsOf(store: StoreData, login: string): Set<string> {
@@ -4404,7 +4405,7 @@ app.get(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, async (req, res)
     warnings: await gridWarnings(store, req),
   });
 });
-app.put(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, refuserPrixFixe, async (req, res) => {
+app.put(PRICE_GRID_ROUTES, requireAuth, requireResellerManager, refuserSiPrixFixe, async (req, res) => {
   const pick = (m: any) => (m && typeof m === 'object' && !Array.isArray(m) ? m : {});
   const rawCustom = pick(req.body?.custom_prices);
   const rawBase = pick(req.body?.base_prices);
@@ -4480,7 +4481,7 @@ app.get(COMMISSION_ROUTES, requireAuth, requireResellerManager, async (req, res)
     }),
   });
 });
-app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, refuserPrixFixe, (req, res) => {
+app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, refuserSiPrixFixe, (req, res) => {
   if (managerParent(req)) return res.status(403).json({ error: 'Réservé au vendeur.', code: 'forbidden' });
   const n = (v: any) => (v === null || v === '' || v === undefined ? null : Number(v));
   const def = n(req.body?.default);
@@ -4506,8 +4507,8 @@ app.put(COMMISSION_ROUTES, requireAuth, requireResellerManager, refuserPrixFixe,
   return res.json({ ok: true });
 });
 
-// ── 23/12 : prix fixes du réseau Netpass (réglés par l'admin, lus par les vendeurs) ──
-app.get(['/api/v1/portal/admin/prix-reseau', '/api/v1/vendor/prix-reseau'], requireAuth, requireResellerManager, async (req, res) => {
+// ── 23/12 : prix fixes du réseau de l'admin ──
+app.get('/api/v1/portal/admin/prix-reseau', requireAuth, requireAdmin, async (req, res) => {
   const ctx = managerCtx(req);
   if (!ctx) return res.status(409).json({ error: 'Ajoutez d’abord votre clé API.', code: 'vendor_key_missing' });
   try {
@@ -4881,7 +4882,7 @@ app.get(['/api/v1/portal/admin/resellers', '/api/v1/vendor/resellers', '/api/v1/
 
 // Prix d'un revendeur précis (en dehors du prix général) : ce qu'il paie par forfait, et ce que ça me rapporte
 // 07/12 : réutiliser les mêmes prix : ce que paie cette personne devient le prix « rien qu'à eux » d'une ou plusieurs autres
-app.post(['/api/v1/portal/admin/resellers/:login/copy-prices', '/api/v1/vendor/resellers/:login/copy-prices', '/api/v1/reseller/resellers/:login/copy-prices'], requireAuth, requireResellerManager, refuserPrixFixe, async (req, res) => {
+app.post(['/api/v1/portal/admin/resellers/:login/copy-prices', '/api/v1/vendor/resellers/:login/copy-prices', '/api/v1/reseller/resellers/:login/copy-prices'], requireAuth, requireResellerManager, refuserSiPrixFixe, async (req, res) => {
   const store = getStore();
   const src = scopedReseller(store, req, String(req.params.login || '').trim().toLowerCase());
   if (!src) return res.status(404).json({ error: 'Revendeur introuvable.' });
@@ -6669,7 +6670,7 @@ function resellerBotBounds(store: StoreData, r: ResellerRecord, plan: any) {
   const min = Math.min(resellerBasePrice(store, r, plan), maxP);
   // 15/12 : un DISTRIBUTEUR fixe ses prix bot (jamais sous le prix fixé par son vendeur) ; l'écart est son gain, à retirer dans « Argent ».
   // Un revendeur simple (règle du 08/12 : pas de gains dans Netpass) vend au prix fixé par son vendeur.
-  // 23/12 : le bot vend au prix fixe, même pour un distributeur.
+  // 23/12 : réseau de l'admin : le bot vend au prix fixe, même pour un distributeur.
   if (r.promoted && !estReseauFixe(r)) return { min, max: maxP, def: min };
   return { min, max: min, def: min };
 }
@@ -7690,8 +7691,14 @@ function qrTextOf(lib: any, msg: any): { text?: string; id?: string } | null {
   return {}; // image, audio, autocollant…
 }
 
+// Messages déjà traités (un message peut revenir après une reconnexion)
+const qrVus = new Set<string>();
+const WA_QR_RATTRAPAGE = 120;
 function qrOnMessages(sess: QrSession, lib: any, upsert: any) {
-  if (upsert?.type !== 'notify') return;
+  // 23/12 : WhatsApp coupe la liaison plusieurs fois par jour (3 s environ). Les messages reçus pendant ce temps arrivent
+  // ensuite en « append » : on y répond s'ils ont moins de 2 minutes (avant, ils étaient perdus et le bot restait muet).
+  const rattrapage = upsert?.type === 'append';
+  if (upsert?.type !== 'notify' && !rattrapage) return;
   const login = sess.login;
   const key = `qr:${login}`;
   const nowSec = Math.floor(Date.now() / 1000);
@@ -7703,6 +7710,8 @@ function qrOnMessages(sess: QrSession, lib: any, upsert: any) {
     const waId = pnJid && pnJid.endsWith('@s.whatsapp.net') ? pnJid.split(/[:@]/)[0].replace(/\D/g, '') : isLid ? `lid${remote.split(/[:@]/)[0].replace(/\D/g, '')}` : '';
     if (!waId) continue;
     const convo = `${key}|${waId}`;
+    // En « append » arrivent aussi les messages envoyés par le bot lui-même : ils ne doivent pas le mettre en pause
+    if (msg.key.fromMe && rattrapage) continue;
     if (msg.key.fromMe) {
       // Message écrit par le vendeur lui-même depuis son téléphone : le bot lui laisse la main
       if (msg.key.id && !qrBotSent.has(msg.key.id)) {
@@ -7713,6 +7722,7 @@ function qrOnMessages(sess: QrSession, lib: any, upsert: any) {
     }
     const ts = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
     if (ts && nowSec - ts > 300) continue;
+    if (rattrapage && (!ts || nowSec - ts > WA_QR_RATTRAPAGE)) continue;
     if ((qrPaused.get(convo) || 0) > nowSec) continue;
     // Bot coupé ou compte non prêt : on reste muet sur le numéro du vendeur
     const r = resolveBotSeller(login);
@@ -7720,6 +7730,13 @@ function qrOnMessages(sess: QrSession, lib: any, upsert: any) {
     const vote = qrPollVote(sess, lib, msg);
     const input = vote === undefined ? qrTextOf(lib, msg) : vote;
     if (!input) continue;
+    // Après la lecture : un message d'abord illisible revient ensuite avec le même identifiant
+    if (msg.key.id) {
+      const vu = `${login}|${msg.key.id}`;
+      if (qrVus.has(vu)) continue;
+      qrVus.add(vu);
+      if (qrVus.size > 5000) qrVus.delete(qrVus.values().next().value as string);
+    }
     // Le bot ne répond qu'aux commandes (menu, forfait, pass, codes, aide, appli…), au message du lien
     // « je veux acheter un forfait », ou pendant un échange en cours avec lui. Les autres messages
     // (amis, famille, clients qui discutent avec le vendeur) sont laissés au vendeur, sans réponse.

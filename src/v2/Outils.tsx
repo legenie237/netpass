@@ -13,13 +13,14 @@ const VendorDebtsCard = lazy(() => import('../components/VendorDebtsCard').then(
 const PayoutKeyCard = lazy(() => import('../components/PayoutKeyCard').then((m) => ({ default: m.PayoutKeyCard })));
 const VendorApiKeyCard = lazy(() => import('../components/VendorApiKeyCard').then((m) => ({ default: m.VendorApiKeyCard })));
 const VendorWebhookCard = lazy(() => import('../components/VendorWebhookCard').then((m) => ({ default: m.VendorWebhookCard })));
+const BulkPricesPanel = lazy(() => import('../components/BulkPricesPanel').then((m) => ({ default: m.BulkPricesPanel })));
 const EspaceApi = lazy(() => import('./EspaceApi').then((m) => ({ default: m.EspaceApi })));
 const VerifierCode = lazy(() => import('./EspaceApi').then((m) => ({ default: m.VerifierCode })));
 const MesPrix = lazy(() => import('./MesPrix').then((m) => ({ default: m.MesPrix })));
 const PrixReseau = lazy(() => import('./PrixReseau').then((m) => ({ default: m.PrixReseau })));
 const AnnouncePanel = lazy(() => import('../components/AnnouncePanel').then((m) => ({ default: m.AnnouncePanel })));
 
-export type OutilId = 'geny' | 'bot' | 'argent' | 'cle' | 'prixreseau' | 'mesprix' | 'annonces';
+export type OutilId = 'geny' | 'bot' | 'argent' | 'cle' | 'prix' | 'prixreseau' | 'mesprix' | 'annonces';
 
 export interface Outil {
   id: OutilId;
@@ -43,13 +44,15 @@ export function outilsDe(me: PortalMe): Outil[] {
       { id: 'cle', titre: 'Espace API et mes clés', sous: 'Clé de vente, clé de retrait, webhook : voir ou remplacer' },
       bot,
       { id: 'argent', titre: 'Argent et retraits', sous: 'Mon compte, retraits de mes distributeurs' },
-      { id: 'prixreseau', titre: 'Prix du réseau Netpass', sous: 'Ce que paient mes distributeurs et mes revendeurs' },
+      { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
   const botRevendeur: Outil = { id: 'bot', titre: 'Bot WhatsApp', sous: 'Brancher mon WhatsApp, choisir les forfaits du bot' };
   if (me.promoted)
     return [
       botRevendeur,
+      // Réseau Netpass (23/12) : prix fixes, rien à régler
+      ...(me.prix_fixe ? [] : [{ id: 'prix' as const, titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' }]),
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
   // 08/12 : un revendeur ou distributeur paie le prix fixé au-dessus de lui ; pas de « prix de vente » à régler ici
@@ -96,8 +99,10 @@ function contenu(me: PortalMe, id: OutilId, onRefresh: () => void) {
       );
     case 'mesprix':
       return <MesPrix />;
+    case 'prix':
+      return <BulkPricesPanel lang="fr" base={base} promoted={me.role === 'reseller'} />;
     case 'prixreseau':
-      return <PrixReseau lecture={me.role === 'vendor'} />;
+      return <PrixReseau />;
     case 'annonces':
       return <AnnouncePanel lang="fr" base={base} admin={me.role === 'admin'} />;
   }

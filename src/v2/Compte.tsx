@@ -1,8 +1,8 @@
 // Mon compte : commission du vendeur, outils (bot, argent, clé, prix, annonces), mot de passe, déconnexion
 import React, { useEffect, useState } from 'react';
 import type { PortalMe } from '../types';
-import { api } from './api';
-import { Alert, Button, Card, Field, Icon, Sheet, inputCls } from './ui';
+import { api, fcfa } from './api';
+import { Alert, Button, Card, Field, Icon, Sheet, Spinner, inputCls } from './ui';
 import { PageOutil, outilsDe, type Outil } from './Outils';
 import { choisirTheme, lireTheme, type Theme } from './theme';
 
@@ -10,6 +10,7 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
   const [numeros, setNumeros] = useState(false);
   const outils = outilsDe(me);
   const [outil, setOutil] = useState<Outil | null>(() => outils.find((o) => o.id === ouvrir) || null);
+  const [commission, setCommission] = useState(false);
   const [mdp, setMdp] = useState(false);
   const [busy, setBusy] = useState(false);
   const role = me.role === 'admin' ? 'Administrateur' : me.role === 'vendor' ? 'Vendeur' : me.promoted ? 'Distributeur' : 'Revendeur';
@@ -56,8 +57,9 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
         const argent = [
           go && ((me.promoted && !me.prix_fixe) || me.retirable) && me.role === 'reseller' ? <Ligne key="monargent" icon="wallet" titre="Mon argent" sous="Mes gains et mes retraits" onClick={() => go('argent')} /> : null,
           ligneOutil('argent'),
+          me.role === 'vendor' ? <Ligne key="com" icon="wallet" titre="Ma commission par forfait" sous="Ce que je gagne sur mes distributeurs" onClick={() => setCommission(true)} /> : null,
         ];
-        const reseau = [ligneOutil('prixreseau'), ligneOutil('mesprix'), ligneOutil('annonces')];
+        const reseau = [ligneOutil('prixreseau'), ligneOutil('prix'), ligneOutil('mesprix'), ligneOutil('annonces')];
         const reglages = [ligneOutil('geny'), ligneOutil('cle'), <Ligne key="mdp" icon="gear" titre="Changer mon mot de passe" onClick={() => setMdp(true)} />];
         return (
           <>
@@ -72,6 +74,7 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
       <Button kind="danger" onClick={sortir} loading={busy} className="mt-2">
         <Icon name="logout" size={18} /> Se déconnecter
       </Button>
+      {me.role === 'vendor' ? <Commission open={commission} onClose={() => setCommission(false)} /> : null}
       <MotDePasse open={mdp} onClose={() => setMdp(false)} />
       {me.role === 'reseller' ? <MesNumeros me={me} open={numeros} onClose={() => setNumeros(false)} onSaved={onRefresh} /> : null}
       <PageOutil me={me} outil={outil} onClose={() => setOutil(null)} onRefresh={onRefresh} />
@@ -110,7 +113,7 @@ function ChoixTheme() {
   );
 }
 
-const ICONE = { geny: 'gear', bot: 'phone', argent: 'wallet', cle: 'gear', prixreseau: 'list', mesprix: 'wallet', annonces: 'share' } as const;
+const ICONE = { geny: 'gear', bot: 'phone', argent: 'wallet', cle: 'gear', prix: 'list', prixreseau: 'list', mesprix: 'wallet', annonces: 'share' } as const;
 
 // Titres plus courts dans Compte (le texte complet reste dans chaque page)
 const COURT: Partial<Record<string, [string, string]>> = {
@@ -119,6 +122,7 @@ const COURT: Partial<Record<string, [string, string]>> = {
   bot: ['Bot WhatsApp', 'Brancher mon WhatsApp, forfaits du bot'],
   argent: ['Argent et retraits', 'Mon compte et les retraits'],
   prixreseau: ['Prix du réseau Netpass', 'Le prix fixe de chaque forfait'],
+  prix: ['Prix de mes revendeurs', 'Changer plusieurs prix d’un coup'],
   annonces: ['Annonces', 'Message à mon réseau'],
 };
 
@@ -147,6 +151,93 @@ function Ligne({ icon, titre, sous, onClick }: { icon: 'wallet' | 'gear' | 'phon
       </span>
       <Icon name="chevron" size={18} className="text-slate-400 shrink-0" />
     </button>
+  );
+}
+
+function Commission({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const url = '/api/v1/vendor/commission';
+  const [d, setD] = useState<any>(null);
+  const [def, setDef] = useState('');
+  const [plans, setPlans] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setOk(false);
+    setErr('');
+    api<any>(url)
+      .then((r) => {
+        setD(r);
+        setDef(r.default === null ? '' : String(r.default));
+        setPlans(Object.fromEntries(Object.entries(r.plans || {}).map(([k, v]) => [k, String(v)])));
+      })
+      .catch((e) => setErr(e.message));
+  }, [open]);
+  async function enregistrer() {
+    setBusy(true);
+    setErr('');
+    try {
+      await api(url, { method: 'PUT', body: { default: def === '' ? null : Number(def), plans: Object.fromEntries(Object.entries(plans).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)])) } });
+      setOk(true);
+      setD(await api(url));
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const montant = (id: string) => (plans[id] !== undefined && plans[id] !== '' ? Number(plans[id]) : def !== '' ? Number(def) : null);
+  return (
+    <Sheet open={open} onClose={onClose} title="Ma commission par forfait">
+      <p className="m-0 text-[14px] text-slate-600">
+        Vous êtes le fournisseur de votre réseau, comme Geny. Sur chaque forfait vendu par un distributeur (ou ses revendeurs), vous touchez ce montant. Le distributeur ne peut jamais vendre sous le prix fournisseur.
+      </p>
+      {!d && !err ? (
+        <div className="py-6 flex justify-center">
+          <Spinner />
+        </div>
+      ) : null}
+      {d ? (
+        <>
+          <Field label="Même montant pour tous les forfaits (F)" hint="Laissez vide pour garder l’ancien calcul (prix de base par distributeur).">
+            <input className={inputCls} inputMode="numeric" value={def} onChange={(e) => setDef(e.target.value.replace(/\D/g, ''))} placeholder="Ex. 100" />
+          </Field>
+          {d.catalog?.length ? (
+            <div className="flex flex-col">
+              <span className="text-[13px] font-semibold text-slate-700 pb-1">Montant propre à un forfait (facultatif)</span>
+              {d.catalog.map((p: any) => {
+                const m = montant(p.id);
+                return (
+                  <div key={p.id} className="flex items-center justify-between gap-3 py-2.5 border-t border-slate-100">
+                    <span className="flex flex-col min-w-0">
+                      <b className="text-[14px] truncate">{p.name}</b>
+                      <span className="text-[12px] text-slate-500">
+                        Geny {fcfa(p.wholesale_price)}
+                        {m !== null ? ` · prix fournisseur ${fcfa(Math.min(Math.max(p.wholesale_price + m, p.min_price ?? 0), p.max_price))}` : ''}
+                      </span>
+                    </span>
+                    <input
+                      className="h-11 w-24 rounded-xl border border-slate-300 px-2.5 text-right text-[15px]"
+                      inputMode="numeric"
+                      aria-label={`Commission sur ${p.name}`}
+                      placeholder={def || '—'}
+                      value={plans[p.id] ?? ''}
+                      onChange={(e) => setPlans((x) => ({ ...x, [p.id]: e.target.value.replace(/\D/g, '') }))}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      {ok ? <Alert tone="green">Enregistré. Les prochaines ventes de vos distributeurs utiliseront ces montants.</Alert> : null}
+      {err ? <Alert>{err}</Alert> : null}
+      <Button onClick={enregistrer} loading={busy} disabled={!d}>
+        Enregistrer
+      </Button>
+    </Sheet>
   );
 }
 

@@ -1,4 +1,4 @@
-// Admin : prix fixes du réseau Netpass (23/12). Un seul prix par forfait, du distributeur au revendeur. Le vendeur voit la même liste sans pouvoir la changer.
+// Admin : prix fixes du réseau Netpass (23/12). Un seul prix par forfait, du distributeur au revendeur ; vendeurs non concernés.
 import React, { useEffect, useState } from 'react';
 import { api, fcfa } from './api';
 import { Alert, Button, Card, Spinner } from './ui';
@@ -12,8 +12,7 @@ interface Forfait {
   prix: number;
 }
 
-export function PrixReseau({ lecture }: { lecture?: boolean }) {
-  const url = lecture ? '/api/v1/vendor/prix-reseau' : '/api/v1/portal/admin/prix-reseau';
+export function PrixReseau() {
   const [plans, setPlans] = useState<Forfait[] | null>(null);
   const [saisie, setSaisie] = useState<Record<string, string>>({});
   const [err, setErr] = useState('');
@@ -21,7 +20,7 @@ export function PrixReseau({ lecture }: { lecture?: boolean }) {
   const [busy, setBusy] = useState(false);
 
   async function charger() {
-    const r = await api<{ plans: Forfait[] }>(url);
+    const r = await api<{ plans: Forfait[] }>('/api/v1/portal/admin/prix-reseau');
     setPlans(r.plans);
     setSaisie(Object.fromEntries(r.plans.map((p) => [p.id, String(p.prix)])));
   }
@@ -42,7 +41,7 @@ export function PrixReseau({ lecture }: { lecture?: boolean }) {
     if (!Object.keys(prix).length) return setErr('Aucun prix n’a changé.');
     setBusy(true);
     try {
-      await api(url, { method: 'PUT', body: { prix } });
+      await api('/api/v1/portal/admin/prix-reseau', { method: 'PUT', body: { prix } });
       await charger();
       setOk(true);
     } catch (e: any) {
@@ -56,9 +55,7 @@ export function PrixReseau({ lecture }: { lecture?: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-[14px] text-slate-600">
-        {lecture
-          ? 'Prix fixés par Netpass : vos distributeurs et vos revendeurs paient tous ce prix. Ils gagnent en vendant plus cher à leurs clients. Vos propres ventes ne sont pas concernées.'
-          : 'Tous les distributeurs et revendeurs de Netpass paient ce prix, chez vous comme chez les vendeurs. Ils gagnent en vendant plus cher à leurs clients. Les ventes faites par un vendeur lui-même ne sont pas concernées.'}
+        Vos distributeurs, leurs sous-distributeurs et leurs revendeurs paient tous ce prix. Ils gagnent en vendant plus cher à leurs clients. Les vendeurs et leur réseau ne sont pas concernés.
       </p>
       <Card className="px-4 py-1">
         {plans.map((p) => (
@@ -69,7 +66,7 @@ export function PrixReseau({ lecture }: { lecture?: boolean }) {
                 Geny {fcfa(p.geny)} · je gagne {fcfa(Math.max(0, (Number(saisie[p.id]) || 0) - p.geny))}
               </span>
             </span>
-            {lecture ? <b className="text-[16px] shrink-0">{fcfa(p.prix)}</b> : <input
+            <input
               className="h-11 w-24 shrink-0 rounded-xl border border-slate-300 bg-white text-slate-900 px-2.5 text-right text-[16px]"
               inputMode="numeric"
               aria-label={`Prix fixe de ${p.name}`}
@@ -78,15 +75,15 @@ export function PrixReseau({ lecture }: { lecture?: boolean }) {
                 setOk(false);
                 setSaisie({ ...saisie, [p.id]: e.target.value.replace(/\D/g, '') });
               }}
-            />}
+            />
           </div>
         ))}
       </Card>
       {err ? <Alert>{err}</Alert> : null}
       {ok ? <Alert tone="green">Enregistré. Ces prix comptent dès la prochaine vente de votre réseau.</Alert> : null}
-      {lecture ? null : <Button onClick={enregistrer} loading={busy}>
+      <Button onClick={enregistrer} loading={busy}>
         Enregistrer les prix
-      </Button>}
+      </Button>
     </div>
   );
 }
