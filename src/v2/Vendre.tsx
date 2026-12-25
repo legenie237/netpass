@@ -483,7 +483,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
                     disabled={!dispo}
                     onClick={() => setOp(id)}
                     aria-pressed={op === id}
-                    className={`min-h-13 py-3 px-2 rounded-field font-semibold text-base inline-flex items-center justify-center gap-2 border disabled:opacity-40 ${op === id ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-base-content/20 bg-base-100'}`}
+                    className={`min-h-13 py-3 px-2 rounded-field font-semibold text-base lg:text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 border disabled:opacity-40 ${op === id ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-base-content/20 bg-base-100'}`}
                   >
                     <span className={`w-3 h-3 rounded-full shrink-0 ${id === 'mtn' ? 'bg-[#ffcb05]' : 'bg-[#ff7900]'}`} aria-hidden="true" />
                     {id === 'mtn' ? 'MTN MoMo' : 'Orange Money'}
