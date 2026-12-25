@@ -2954,7 +2954,12 @@ app.get(['/api/v1/portal/admin/mon-argent', '/api/v1/vendor/mon-argent'], requir
     sorties.set(w.reseller, (sorties.get(w.reseller) || 0) + w.amount);
   }
   let du = 0;
-  for (const [login, g] of gains) du += Math.max(0, g - (sorties.get(login) || 0));
+  for (const [login, g] of gains) {
+    // Compte supprimé : il ne peut plus rien retirer, ses anciens gains ne sont plus dus (25/12).
+    // Une demande de retrait déjà faite avant la suppression reste comptée ci-dessous.
+    if (!store.resellers[login]) continue;
+    du += Math.max(0, g - (sorties.get(login) || 0));
+  }
   for (const w of Object.values(store.withdrawals || {})) {
     if ((w.owner || null) === owner && (w.status === 'pending' || w.status === 'sending')) du += w.amount;
   }
