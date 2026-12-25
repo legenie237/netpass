@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { api, fcfa, heure } from './api';
 import { Alert, Button, Card, Chip, Field, Sheet, Spinner, inputCls } from './ui';
 
-export function Argent({ prixFixe }: { prixFixe?: boolean }) {
+export function Argent() {
   const [d, setD] = useState<any>(null);
   const [err, setErr] = useState('');
   const [retrait, setRetrait] = useState(false);
@@ -31,7 +31,6 @@ export function Argent({ prixFixe }: { prixFixe?: boolean }) {
   ].sort((a, b) => b.t - a.t);
   return (
     <div className="flex flex-col gap-4">
-      {prixFixe ? <Alert tone="amber">Vous payez maintenant le prix fixe Netpass : votre bénéfice, vous le prenez directement auprès de vos clients. {d.available > 0 && d.available < d.min_withdrawal ? `Il vous reste ${fcfa(d.available)}, moins que le minimum de ${fcfa(d.min_withdrawal)} : demandez cette somme directement à votre vendeur.` : 'Retirez ici ce qui vous reste ; ensuite cette page disparaît.'}</Alert> : null}
       <Card className="p-5 flex flex-col gap-3">
         <span className="text-[14px] text-slate-600">Disponible au retrait</span>
         <b className="text-[36px] leading-none text-[#0f766e]">{fcfa(d.available)}</b>

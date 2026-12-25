@@ -1133,9 +1133,9 @@ function supplierPrice(store: StoreData, owner: string | null | undefined, plan:
   const { minP, maxP } = planBounds(plan);
   return Math.min(Math.max(Math.round(Number(plan.wholesale_price || 0) + c), minP), maxP);
 }
-// 23/12 : réseau de l'admin : un seul prix fixe, du distributeur au revendeur.
-// Le réseau d'un vendeur n'est pas concerné (décision du 23/12 au soir) : le vendeur fixe ses prix et ses distributeurs gardent leur part.
-// Netpass encaisse ce montant ; chacun gagne en vendant plus cher à son client, hors de Netpass (plus de gains ni de retraits).
+// Réseau de l'admin : ses distributeurs et ses revendeurs directs paient le prix fixe (23/12, « Prix du réseau Netpass »).
+// 25/12 : chaque distributeur (et sous-distributeur) fixe de nouveau les prix de ses revendeurs, jamais sous ce qu'il paie ;
+// l'écart est son gain, à retirer dans « Argent ». Le réseau d'un vendeur n'est pas concerné : le vendeur fixe ses prix.
 function estReseauFixe(r: ResellerRecord | null | undefined): boolean {
   return Boolean(r && !r.owner);
 }
@@ -1150,7 +1150,13 @@ function resellerBasePrice(store: StoreData, r: ResellerRecord | null | undefine
   if (isFree) return 0;
   const { def, maxP } = planBounds(plan);
   if (!r) return def;
-  if (estReseauFixe(r)) return prixFixeReseau(store, plan);
+  if (estReseauFixe(r)) {
+    const p = r.parent && depth < 3 ? store.resellers[r.parent] : null;
+    if (!p) return prixFixeReseau(store, plan);
+    // Sans prix fixé par son distributeur, il paie comme lui
+    const plancher = resellerBasePrice(store, p, plan, depth + 1);
+    return Math.min(Math.max(hasExplicitBase(r, plan) ? explicitBase(r, plan) : plancher, plancher), maxP);
+  }
   // Distributeur d'un réseau où la commission est réglée : il paie le prix fournisseur (ou plus si son vendeur l'a fixé)
   if (r.promoted && !r.parent) {
     const floor = supplierPrice(store, r.owner, plan);
@@ -2134,10 +2140,9 @@ app.get('/api/v1/portal/me', async (req, res) => {
     ...(reseller && !reseller.promoted ? { level: resellerLevel(store, reseller) } : {}),
     // 08/12 : les revendeurs simples n'ont plus de gains ni de retraits dans Netpass (ils gagnent directement auprès de leurs clients)
     ...(reseller?.parent ? { parent_name: store.resellers[reseller.parent]?.name || reseller.parent } : {}),
-    ...(reseller?.promoted && !estReseauFixe(reseller)
+    ...(reseller?.promoted
       ? { gains_enabled: true }
       : {}),
-    ...(estReseauFixe(reseller) ? { prix_fixe: true } : {}),
     // 20/12 : ancien sous-distributeur avec un reste de gains : page Argent jusqu'au dernier retrait
     ...(reseller && peutViderSolde(reseller) && (() => { const e = resellerEarnings(store, reseller.login); return e.available + e.pending > 0; })()
       ? { retirable: true, gains_enabled: true }
@@ -2542,10 +2547,9 @@ app.post('/api/v1/codes/devices', requireAuth, async (req, res) => {
 });
 
 // ── Mes prix et mes gains (revendeur) ──
-// Comptes sans nouveaux gains qui peuvent encore retirer ce qui leur reste (dès 1 F) :
-// anciens sous-distributeurs (20/12) et distributeurs de l'admin passés au prix fixe (23/12)
+// Comptes sans nouveaux gains qui peuvent encore retirer ce qui leur reste (dès 1 F) : anciens sous-distributeurs (20/12)
 function peutViderSolde(r: ResellerRecord): boolean {
-  return r.promoted ? estReseauFixe(r) : Boolean(r.ancien_distributeur);
+  return !r.promoted && Boolean(r.ancien_distributeur);
 }
 const MIN_WITHDRAWAL = 500;
 // Geny refuse un envoi de moins de 500 F, et un retrait bloqué met les ventes du vendeur en pause :
@@ -2669,10 +2673,6 @@ app.post('/api/v1/account/withdrawals', requireAuth, async (req, res) => {
   if (!me) return res.status(403).json({ error: 'Réservé aux revendeurs.', code: 'forbidden' });
   // 20/12 : un ancien sous-distributeur retire ce qui lui reste (même sous le minimum habituel)
   const ancien = peutViderSolde(me);
-  // 23/12 : prix fixe : plus de retraits une fois l'ancien solde vidé
-  if (estReseauFixe(me) && me.promoted && resellerEarnings(store, me.login).available <= 0) {
-    return res.status(403).json({ error: 'Il n’y a plus de retraits : vous payez le prix fixe Netpass et votre bénéfice, vous le prenez directement auprès de vos clients.', code: 'prix_fixe' });
-  }
   if (!me.promoted && !ancien) return res.status(403).json({ error: 'Les revendeurs simples ne retirent pas dans Netpass : votre bénéfice, vous le prenez directement auprès de vos clients.', code: 'simple_no_withdrawal' });
   const amount = Math.round(Number(req.body?.amount));
   const phone = normalizeCmPhone9(String(req.body?.phone || ''));
@@ -4295,17 +4295,21 @@ function requireResellerManager(req: express.Request, res: express.Response, nex
       delete req.body.payment_phones;
     }
   } else return res.status(403).json({ error: 'Accès réservé.', code: 'forbidden' });
-  // 23/12 : réseau de l'admin au prix fixe : les prix envoyés avec un compte sont ignorés
-  if ((req as any).owner === null && url.includes('/resellers') && !url.includes('/resellers-prices') && req.body && typeof req.body === 'object') {
+  // L'admin ne fixe pas de prix par compte (prix fixe) : ceux envoyés avec un compte sont ignorés. Ses distributeurs, si.
+  if (prixFixesPour(req) && url.includes('/resellers') && !url.includes('/resellers-prices') && req.body && typeof req.body === 'object') {
     delete req.body.custom_prices;
     delete req.body.base_prices;
   }
   next();
 }
-// 23/12 : dans le réseau de l'admin, personne ne fixe de prix par compte ou par rang (ni commission) : seul le prix fixe compte
+// L'admin ne fixe pas de prix par compte ou par rang (ni commission) : pour ses comptes directs, seul le prix fixe compte.
+// 25/12 : ses distributeurs fixent de nouveau les prix de leurs revendeurs.
 const PRIX_FIXE_MSG = 'Les prix du réseau Netpass sont fixes : ils se changent seulement dans « Prix du réseau Netpass » (administrateur).';
+function prixFixesPour(req: express.Request): boolean {
+  return managerOwner(req) === null && managerParent(req) === null;
+}
 function refuserSiPrixFixe(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (managerOwner(req) === null) return res.status(403).json({ error: PRIX_FIXE_MSG, code: 'prix_fixe' });
+  if (prixFixesPour(req)) return res.status(403).json({ error: PRIX_FIXE_MSG, code: 'prix_fixe' });
   next();
 }
 // Le compte et tout son réseau en dessous (2 niveaux)

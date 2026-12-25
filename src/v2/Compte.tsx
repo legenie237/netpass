@@ -55,7 +55,7 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
           ligneOutil('bot'),
         ];
         const argent = [
-          go && ((me.promoted && !me.prix_fixe) || me.retirable) && me.role === 'reseller' ? <Ligne key="monargent" icon="wallet" titre="Mon argent" sous="Mes gains et mes retraits" onClick={() => go('argent')} /> : null,
+          go && (me.promoted || me.retirable) && me.role === 'reseller' ? <Ligne key="monargent" icon="wallet" titre="Mon argent" sous="Mes gains et mes retraits" onClick={() => go('argent')} /> : null,
           ligneOutil('argent'),
           me.role === 'vendor' ? <Ligne key="com" icon="wallet" titre="Ma commission par forfait" sous="Ce que je gagne sur mes distributeurs" onClick={() => setCommission(true)} /> : null,
         ];
@@ -121,7 +121,7 @@ const COURT: Partial<Record<string, [string, string]>> = {
   cle: ['Espace API et mes clés', 'Clé de vente, clé de retrait, webhook'],
   bot: ['Bot WhatsApp', 'Brancher mon WhatsApp, forfaits du bot'],
   argent: ['Argent et retraits', 'Mon compte et les retraits'],
-  prixreseau: ['Prix du réseau Netpass', 'Le prix fixe de chaque forfait'],
+  prixreseau: ['Prix du réseau Netpass', 'Ce que paient mes distributeurs'],
   prix: ['Prix de mes revendeurs', 'Changer plusieurs prix d’un coup'],
   annonces: ['Annonces', 'Message à mon réseau'],
 };

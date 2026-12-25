@@ -36,7 +36,7 @@ export function outilsDe(me: PortalMe): Outil[] {
       { id: 'geny', titre: 'Espace API et clé de retrait', sous: 'Compte Geny, clé de retrait, webhook, vérifier un code, commandes' },
       bot,
       { id: 'argent', titre: 'Argent et retraits', sous: 'Mon compte, retraits des distributeurs, dettes des vendeurs' },
-      { id: 'prixreseau', titre: 'Prix du réseau Netpass', sous: 'Le prix fixe de chaque forfait, du distributeur au revendeur' },
+      { id: 'prixreseau', titre: 'Prix du réseau Netpass', sous: 'Ce que paient mes distributeurs et mes revendeurs directs' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
   if (me.role === 'vendor')
@@ -51,8 +51,7 @@ export function outilsDe(me: PortalMe): Outil[] {
   if (me.promoted)
     return [
       botRevendeur,
-      // Réseau Netpass (23/12) : prix fixes, rien à régler
-      ...(me.prix_fixe ? [] : [{ id: 'prix' as const, titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' }]),
+      { id: 'prix', titre: 'Prix de mes revendeurs', sous: 'Changer les prix de plusieurs revendeurs d’un coup' },
       { id: 'annonces', titre: 'Annonces', sous: 'Message affiché à mes revendeurs' },
     ];
   // 08/12 : un revendeur ou distributeur paie le prix fixé au-dessus de lui ; pas de « prix de vente » à régler ici

@@ -1,4 +1,4 @@
-// Admin : prix fixes du réseau Netpass (23/12). Un seul prix par forfait, du distributeur au revendeur ; vendeurs non concernés.
+// Admin : prix fixes du réseau Netpass (23/12) : ce que paient ses distributeurs et ses revendeurs directs ; vendeurs non concernés.
 import React, { useEffect, useState } from 'react';
 import { api, fcfa } from './api';
 import { Alert, Button, Card, Spinner } from './ui';
@@ -55,7 +55,7 @@ export function PrixReseau() {
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-[14px] text-slate-600">
-        Vos distributeurs, leurs sous-distributeurs et leurs revendeurs paient tous ce prix. Ils gagnent en vendant plus cher à leurs clients. Les vendeurs et leur réseau ne sont pas concernés.
+        Vos distributeurs et vos revendeurs directs paient ce prix. Chaque distributeur fixe ensuite les prix de ses revendeurs, jamais en dessous, et gagne la différence. Les vendeurs et leur réseau ne sont pas concernés.
       </p>
       <Card className="px-4 py-1">
         {plans.map((p) => (

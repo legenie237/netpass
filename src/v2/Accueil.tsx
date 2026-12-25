@@ -27,7 +27,7 @@ export function Accueil({ me, go }: { me: PortalMe; go: (tab: string) => void })
   const titre = { today: 'Aujourd’hui', d7: '7 jours', d30: '30 jours' }[p];
   // Courbe et comparaison avec la période d'avant (gains, ou montant vendu pour un revendeur simple)
   const serie: { date: string; sales: number; revenue: number; gain: number }[] = dash?.series || [];
-  const val = (x: { revenue: number; gain: number }) => (me.role === 'reseller' && (!me.promoted || me.prix_fixe) ? x.revenue : x.gain);
+  const val = (x: { revenue: number; gain: number }) => (me.role === 'reseller' && !me.promoted ? x.revenue : x.gain);
   const n = p === 'd30' ? 30 : 7;
   const barres = serie.slice(-n).map(val);
   const lg = p === 'today' ? 1 : n;
@@ -35,8 +35,7 @@ export function Accueil({ me, go }: { me: PortalMe; go: (tab: string) => void })
   const avant = serie.length >= 2 * lg ? serie.slice(-2 * lg, -lg).reduce((a, x) => a + val(x), 0) : 0;
   const evol = avant > 0 ? Math.round(((actuel - avant) / avant) * 100) : null;
   const gere = me.role === 'admin' || me.role === 'vendor' || Boolean(me.promoted);
-  // Prix fixe (réseau Netpass) : pas de gains dans Netpass, on montre le montant vendu
-  const simple = me.role === 'reseller' && (!me.promoted || Boolean(me.prix_fixe));
+  const simple = me.role === 'reseller' && !me.promoted;
   return (
     <div className="flex flex-col gap-4">
       <div className="np-banniere rounded-3xl bg-gradient-to-br from-[#14b8a6] via-[#0f766e] to-[#134e4a] text-white px-5 pt-4 pb-4 flex flex-col gap-2 shadow-lg shadow-teal-900/20">
@@ -85,7 +84,7 @@ export function Accueil({ me, go }: { me: PortalMe; go: (tab: string) => void })
       {err ? <Alert>{err}</Alert> : null}
       <Comptoir go={go} max={gere ? 3 : 5} />
       {gere ? <RechercheReseau go={go} texte="Chercher un revendeur" /> : null}
-      {me.role === 'vendor' || (me.promoted && !me.prix_fixe) || me.retirable ? <MonArgentResume role={me.role === 'vendor' ? 'vendeur' : 'distributeur'} go={go} /> : null}
+      {me.role === 'vendor' || me.promoted || me.retirable ? <MonArgentResume role={me.role === 'vendor' ? 'vendeur' : 'distributeur'} go={go} /> : null}
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start">
       <Card className="px-4 py-3">
         <div className="flex items-center justify-between pb-1">
