@@ -7851,6 +7851,12 @@ async function qrStart(login: string, fresh = false, pairPhone?: string): Promis
     generateHighQualityLinkPreview: false,
   });
   sess.sock = sock;
+  // 25/12 : WhatsApp envoie maintenant les statuts des contacts dans une enveloppe <status> que Baileys 7.0.0-rc14 ne connaît pas.
+  // Sans accusé de réception, il coupe la liaison (« Stream Errored (ack) ») et retient les messages en attente. On accuse
+  // seulement réception, le contenu n'est pas lu. À retirer en passant à une version de Baileys qui gère « CB:status ».
+  sock.ws?.on?.('CB:status', (node: any) => {
+    Promise.resolve(sock.sendMessageAck?.(node)).catch(() => {});
+  });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('contacts.upsert', (list: any[]) => qrOnContacts(login, list));
   sock.ev.on('contacts.update', (list: any[]) => qrOnContacts(login, list));
@@ -7907,7 +7913,8 @@ async function qrStart(login: string, fresh = false, pairPhone?: string): Promis
             .then(() => {
               const n = qrContactsOf(login).size;
               console.log(`[whatsapp-qr] ${login} : ${n} contact(s) enregistré(s)`);
-              if (!n) fs.writeFileSync(qrContactsFile(login), '[]', { mode: 0o600 });
+              // Écrit même sans changement : la date du fichier évite de tout redemander à chaque reconnexion
+              fs.writeFileSync(qrContactsFile(login), JSON.stringify([...qrContactsOf(login)]), { mode: 0o600 });
             })
             .catch((err: any) => console.warn(`[whatsapp-qr] contacts ${login} : ${err?.message || err}`));
         }, 15_000);
