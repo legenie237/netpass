@@ -166,7 +166,7 @@ function formatCmPhoneDisplay(phone9: string): string {
 function detectOperatorFromPhone(raw: string): 'mtn' | 'orange' | null {
   const digits = raw.replace(/\D/g, '').replace(/^(?:00)?237/, '');
   if (/^6(?:5[0-4]|7|8[0-4])/.test(digits)) return 'mtn';
-  if (/^6(?:40|5[5-9]|8[5-9]|9)/.test(digits)) return 'orange';
+  if (/^6(?:4|5[5-9]|8[5-9]|9)/.test(digits)) return 'orange';
   return null;
 }
 
