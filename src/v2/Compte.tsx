@@ -26,10 +26,10 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
   return (
     <div className="flex flex-col gap-3">
       <Card className="p-4 flex items-center gap-3">
-        <span className="w-12 h-12 rounded-full bg-teal-100 text-[#0f766e] font-bold text-[18px] inline-flex items-center justify-center">{(me.name || me.login || '?').slice(0, 1).toUpperCase()}</span>
+        <span className="w-12 h-12 rounded-full bg-primary/15 text-primary font-bold text-lg inline-flex items-center justify-center">{(me.name || me.login || '?').slice(0, 1).toUpperCase()}</span>
         <span className="flex flex-col">
-          <b className="text-[17px]">{me.name}</b>
-          <span className="text-[13px] text-slate-500">
+          <b className="text-lg">{me.name}</b>
+          <span className="text-sm text-base-content/70">
             {role} · <span className="font-mono">{me.login}</span>
           </span>
         </span>
@@ -57,10 +57,10 @@ export function Compte({ me, onRefresh, onDeconnecte, ouvrir, go }: { me: Portal
         const argent = [
           go && (me.promoted || me.retirable) && me.role === 'reseller' ? <Ligne key="monargent" icon="wallet" titre="Mon argent" sous="Mes gains et mes retraits" onClick={() => go('argent')} /> : null,
           ligneOutil('argent'),
-          me.role === 'vendor' ? <Ligne key="com" icon="wallet" titre="Ma commission par forfait" sous="Ce que je gagne sur mes distributeurs" onClick={() => setCommission(true)} /> : null,
+          me.role === 'vendor' ? <Ligne key="com" icon="percent" titre="Ma commission par forfait" sous="Ce que je gagne sur mes distributeurs" onClick={() => setCommission(true)} /> : null,
         ];
         const reseau = [ligneOutil('prixreseau'), ligneOutil('prix'), ligneOutil('mesprix'), ligneOutil('annonces')];
-        const reglages = [ligneOutil('geny'), ligneOutil('cle'), <Ligne key="mdp" icon="gear" titre="Changer mon mot de passe" onClick={() => setMdp(true)} />];
+        const reglages = [ligneOutil('geny'), ligneOutil('cle'), <Ligne key="mdp" icon="lock" titre="Changer mon mot de passe" onClick={() => setMdp(true)} />];
         return (
           <>
             <Groupe titre="Vendre">{vendre}</Groupe>
@@ -90,8 +90,8 @@ function ChoixTheme() {
     { id: 'auto', label: 'Comme mon téléphone' },
   ];
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3.5 flex flex-col gap-2.5">
-      <b className="text-[15px]">Apparence du site</b>
+    <div className="bg-base-100 rounded-box border border-base-300 px-4 py-3.5 flex flex-col gap-2.5">
+      <b className="text-base">Apparence du site</b>
       <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Apparence du site">
         {choix.map((c) => (
           <button
@@ -103,7 +103,7 @@ function ChoixTheme() {
               setT(c.id);
               choisirTheme(c.id);
             }}
-            className={`min-h-12 rounded-xl px-2 text-[13px] font-semibold leading-tight ${t === c.id ? 'border-2 border-[#0f766e] bg-teal-50 text-[#0f766e]' : 'border border-slate-300 bg-white text-slate-700'}`}
+            className={`min-h-12 rounded-field px-1 text-xs font-semibold leading-tight ${t === c.id ? 'border-2 border-primary bg-primary/10 text-primary' : 'border border-base-content/20 bg-base-100 text-base-content/85'}`}
           >
             {c.label}
           </button>
@@ -113,7 +113,7 @@ function ChoixTheme() {
   );
 }
 
-const ICONE = { geny: 'gear', bot: 'phone', argent: 'wallet', cle: 'gear', prix: 'list', prixreseau: 'list', mesprix: 'wallet', annonces: 'share' } as const;
+const ICONE = { geny: 'key', bot: 'chat', argent: 'wallet', cle: 'key', prix: 'tag', prixreseau: 'tag', mesprix: 'tag', annonces: 'megaphone' } as const;
 
 // Titres plus courts dans Compte (le texte complet reste dans chaque page)
 const COURT: Partial<Record<string, [string, string]>> = {
@@ -131,25 +131,25 @@ function Groupe({ titre, children }: { titre: string; children: React.ReactNode[
   if (!lignes.length) return null;
   return (
     <section className="flex flex-col gap-1.5">
-      <h2 className="m-0 px-1 pt-1 text-[12px] font-bold tracking-wide text-slate-500 uppercase">{titre}</h2>
-      <div className="np-groupe bg-white rounded-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100">{lignes}</div>
+      <h2 className="m-0 px-1 pt-2 text-sm font-bold text-base-content/75">{titre}</h2>
+      <div className="np-groupe bg-base-100 rounded-box border border-base-300 overflow-hidden divide-y divide-base-300">{lignes}</div>
     </section>
   );
 }
 
-function Ligne({ icon, titre, sous, onClick }: { icon: 'wallet' | 'gear' | 'phone' | 'list' | 'share' | 'search'; titre: string; sous?: string; onClick: () => void }) {
+function Ligne({ icon, titre, sous, onClick }: { icon: React.ComponentProps<typeof Icon>['name']; titre: string; sous?: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 min-h-14">
       <span className="flex items-center gap-3 min-w-0">
-        <span className="w-9 h-9 rounded-xl bg-teal-100 text-[#0f766e] inline-flex items-center justify-center shrink-0">
+        <span className="w-9 h-9 rounded-field bg-primary/10 text-primary inline-flex items-center justify-center shrink-0">
           <Icon name={icon} size={19} />
         </span>
         <span className="flex flex-col min-w-0">
-          <b className="text-[15px] leading-tight">{titre}</b>
-          {sous ? <span className="text-[12px] text-slate-500 truncate">{sous}</span> : null}
+          <b className="text-base leading-tight">{titre}</b>
+          {sous ? <span className="text-xs text-base-content/70 truncate">{sous}</span> : null}
         </span>
       </span>
-      <Icon name="chevron" size={18} className="text-slate-400 shrink-0" />
+      <Icon name="chevron" size={18} className="text-base-content/60 shrink-0" />
     </button>
   );
 }
@@ -190,7 +190,7 @@ function Commission({ open, onClose }: { open: boolean; onClose: () => void }) {
   const montant = (id: string) => (plans[id] !== undefined && plans[id] !== '' ? Number(plans[id]) : def !== '' ? Number(def) : null);
   return (
     <Sheet open={open} onClose={onClose} title="Ma commission par forfait">
-      <p className="m-0 text-[14px] text-slate-600">
+      <p className="m-0 text-sm text-base-content/75">
         Vous êtes le fournisseur de votre réseau, comme Geny. Sur chaque forfait vendu par un distributeur (ou ses revendeurs), vous touchez ce montant. Le distributeur ne peut jamais vendre sous le prix fournisseur.
       </p>
       {!d && !err ? (
@@ -205,20 +205,20 @@ function Commission({ open, onClose }: { open: boolean; onClose: () => void }) {
           </Field>
           {d.catalog?.length ? (
             <div className="flex flex-col">
-              <span className="text-[13px] font-semibold text-slate-700 pb-1">Montant propre à un forfait (facultatif)</span>
+              <span className="text-sm font-semibold text-base-content/85 pb-1">Montant propre à un forfait (facultatif)</span>
               {d.catalog.map((p: any) => {
                 const m = montant(p.id);
                 return (
-                  <div key={p.id} className="flex items-center justify-between gap-3 py-2.5 border-t border-slate-100">
+                  <div key={p.id} className="flex items-center justify-between gap-3 py-2.5 border-t border-base-300">
                     <span className="flex flex-col min-w-0">
-                      <b className="text-[14px] truncate">{p.name}</b>
-                      <span className="text-[12px] text-slate-500">
+                      <b className="text-sm truncate">{p.name}</b>
+                      <span className="text-xs text-base-content/70">
                         Geny {fcfa(p.wholesale_price)}
                         {m !== null ? ` · prix fournisseur ${fcfa(Math.min(Math.max(p.wholesale_price + m, p.min_price ?? 0), p.max_price))}` : ''}
                       </span>
                     </span>
                     <input
-                      className="h-11 w-24 rounded-xl border border-slate-300 px-2.5 text-right text-[15px]"
+                      className="h-11 w-24 rounded-field border border-base-content/20 px-2.5 text-right text-base"
                       inputMode="numeric"
                       aria-label={`Commission sur ${p.name}`}
                       placeholder={def || '—'}
@@ -338,7 +338,7 @@ function MesNumeros({ me, open, onClose, onSaved }: { me: PortalMe; open: boolea
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <p className="m-0 text-[14px] text-slate-600">Ces numéros servent à payer vos ventes et à recevoir vos retraits. Pour votre sécurité, votre mot de passe est demandé, vous pouvez les changer une fois par semaine, et votre responsable est prévenu.</p>
+          <p className="m-0 text-sm text-base-content/75">Ces numéros servent à payer vos ventes et à recevoir vos retraits. Pour votre sécurité, votre mot de passe est demandé, vous pouvez les changer une fois par semaine, et votre responsable est prévenu.</p>
           <Field label="Numéro MTN MoMo">
             <input className={inputCls} type="tel" inputMode="numeric" value={mtn} onChange={(e) => setMtn(e.target.value)} placeholder="6XX XX XX XX" />
           </Field>

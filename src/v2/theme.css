@@ -206,3 +206,21 @@ html.np-sombre .np-guide { background: #132220; }
 /* Dans la bannière dégradée, le blanc reste blanc même en mode sombre */
 html.np-sombre .np-banniere .bg-white { background-color: #fff; }
 html.np-sombre .np-banniere .bg-white.text-\[\#0f766e\] { color: #0f766e; }
+
+/* 25/12 : ticket Netpass (accueil) : deux morceaux séparés par une ligne perforée avec ses encoches */
+.np-billet { color: #fff; --np-encoche: 9px; }
+.np-billet-haut {
+  background: linear-gradient(160deg, #0f766e, #0d655e 70%);
+  border-radius: var(--radius-box) var(--radius-box) 0 0;
+  mask: radial-gradient(circle var(--np-encoche) at 0 100%, #0000 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle var(--np-encoche) at 100% 100%, #0000 97%, #000) right / 51% 100% no-repeat;
+}
+.np-billet-bas {
+  border-radius: 0 0 var(--radius-box) var(--radius-box);
+  background: #0b5751;
+  mask: radial-gradient(circle var(--np-encoche) at 0 0, #0000 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle var(--np-encoche) at 100% 0, #0000 97%, #000) right / 51% 100% no-repeat;
+  position: relative;
+}
+.np-billet-bas::before { content: ""; position: absolute; top: -1px; left: 18px; right: 18px; border-top: 2px dashed #ffffff59; }
+.np-chiffres { font-variant-numeric: tabular-nums; }
+.np-police { font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.np-police, .np-police :is(button, input, select, textarea) { word-spacing: 0.06em; }

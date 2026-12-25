@@ -24,8 +24,9 @@ export function estSombre(t: Theme = lireTheme()): boolean {
 export function appliquerTheme(t: Theme = lireTheme()) {
   const sombre = estSombre(t);
   document.documentElement.classList.toggle('np-sombre', sombre);
+  document.documentElement.dataset.theme = sombre ? 'netpass-sombre' : 'netpass-clair';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', sombre ? '#0b1514' : '#0f766e');
+  if (meta) meta.setAttribute('content', sombre ? '#091211' : '#0f766e');
   window.dispatchEvent(new CustomEvent('np-theme'));
 }
 

@@ -1,0 +1,15 @@
+const { chromium } = require('playwright');const fs=require('fs');const B='http://localhost:3990';const O=(process.argv[2]||'/tmp/flux')+'/';fs.mkdirSync(O,{recursive:true});
+const PW={admin:fs.readFileSync('/tmp/np-admin-pw','utf8').trim(),paul:fs.readFileSync('/tmp/np-paul-pw','utf8').trim(),'awa.ngo-ebe':'awaawa12',zoe:'zoezoe12'};
+(async()=>{const b=await chromium.launch();
+const run=async(w,theme,f)=>{const c=await b.newContext({viewport:{width:390,height:844},deviceScaleFactor:1.5,locale:'fr-FR'});await c.request.post(B+'/api/v1/portal/login',{data:{login:w,password:PW[w]}});const p=await c.newPage();p.setDefaultTimeout(8000);p.on('pageerror',e=>console.log('ERR',w,e.message));await p.addInitScript(t=>{localStorage.setItem('np_guide_c_vu','1');localStorage.setItem('np_theme',t)},theme);
+ const go=async t=>{await p.goto(B+'/revendeur?x='+Math.random()+'#'+t);await p.waitForTimeout(900)};const s=async n=>{await p.waitForTimeout(500);await p.screenshot({path:O+n+'.png'})};
+ try{await f(p,go,s);console.log('OK',w,theme)}catch(e){console.log('ECHEC',w,theme,e.message.slice(0,300));await s('echec-'+w)}};
+await Promise.all([
+run('paul','sombre',async(p,go,s)=>{await go('accueil');await p.getByRole('navigation',{name:'Menu principal'}).getByRole('button',{name:'Vendre'}).click();await p.waitForTimeout(700);await p.getByRole('button',{name:/Week-end/}).click();await p.getByRole('button',{name:'Orange Money'}).click();await p.getByLabel(/Numéro qui paie/).fill('699112233');await s('1-pret');await p.getByRole('button',{name:'Payer 700 F'}).click();await p.getByText('Paiement réussi').waitFor();await s('2-code');
+ await go('ventes');await p.getByRole('button',{name:/Week-end/}).first().click();await s('3-detail');}),
+run('paul','clair',async(p,go,s)=>{await go('reseau');await p.getByRole('button',{name:/Ajouter quelqu/}).click();await p.getByLabel('Nom').fill('Marie Ngo');await s('4-ajout');await p.getByRole('button',{name:'Créer le compte'}).click();await p.getByText('Compte créé').waitFor();await s('5-cree');
+ await go('compte');await p.getByRole('button',{name:/Bot WhatsApp/}).click();await s('6-bot');}),
+run('awa.ngo-ebe','sombre',async(p,go,s)=>{await go('argent');await p.getByRole('button',{name:/Retirer sur mon/}).click();await p.getByLabel(/Montant/).fill('500');await p.getByLabel(/Numéro qui reçoit/).fill('677000013');await s('7-retrait');await p.getByRole('button',{name:'Envoyer la demande'}).click();await p.getByRole('button',{name:'Terminé'}).waitFor();await s('8-retrait-ok');}),
+run('zoe','sombre',async(p,go,s)=>{await go('vendre');await p.getByRole('button',{name:/Flash/}).click();await p.getByRole('button',{name:'MTN MoMo'}).click();await p.getByRole('button',{name:/Payer/}).click();await p.getByText(/Paiement réussi|Paiement non abouti/).waitFor();await s('9-zoe');}),
+run('admin','sombre',async(p,go,s)=>{await go('compte');await p.getByRole('button',{name:/Prix du réseau/}).click();await s('10-prix');await go('reseau');await s('11-vendeurs');}),
+]);await b.close()})();

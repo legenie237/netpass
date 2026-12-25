@@ -31,38 +31,40 @@ export function Argent() {
   ].sort((a, b) => b.t - a.t);
   return (
     <div className="flex flex-col gap-4">
-      <Card className="p-5 flex flex-col gap-3">
-        <span className="text-[14px] text-slate-600">Disponible au retrait</span>
-        <b className="text-[36px] leading-none text-[#0f766e]">{fcfa(d.available)}</b>
-        <Button onClick={() => setRetrait(true)} disabled={d.available < d.min_withdrawal}>
-          Retirer sur mon Mobile Money
-        </Button>
-        <span className="text-[12px] text-slate-500 text-center">Minimum {fcfa(d.min_withdrawal)} · une demande à la fois</span>
-      </Card>
-      <div className="grid grid-cols-3 gap-2.5">
-        {[
-          ['Gagné', d.earned],
-          ['Déjà retiré', d.paid],
-          ['En cours', d.pending],
-        ].map(([k, v]) => (
-          <Card key={k as string} className="p-3 flex flex-col gap-1">
-            <span className="text-[12px] text-slate-500">{k}</span>
-            <b className="text-[15px]">{fcfa(v as number)}</b>
-          </Card>
-        ))}
-      </div>
+      <section className="np-billet">
+        <div className="np-billet-haut p-5 pb-6 flex flex-col gap-3">
+          <span className="text-sm text-white/85">Disponible au retrait</span>
+          <b className="np-chiffres text-[2.75rem] leading-none tracking-tight font-extrabold">{fcfa(d.available)}</b>
+          <button type="button" onClick={() => setRetrait(true)} disabled={d.available < d.min_withdrawal} className="btn h-auto min-h-13 mt-2 text-base border-0 bg-[#fff] text-[#0b5751] disabled:bg-white/20 disabled:text-white/80">
+            Retirer sur mon Mobile Money
+          </button>
+          <span className="text-xs text-white/85 text-center">Minimum {fcfa(d.min_withdrawal)} · une demande à la fois</span>
+        </div>
+        <div className="np-billet-bas px-5 py-4 grid grid-cols-3 gap-3">
+          {[
+            ['Gagné', d.earned],
+            ['Déjà retiré', d.paid],
+            ['En cours', d.pending],
+          ].map(([k, v]) => (
+            <div key={k as string} className="flex flex-col gap-0.5">
+              <span className="text-xs text-white/85">{k}</span>
+              <b className="np-chiffres text-lg leading-tight">{fcfa(v as number)}</b>
+            </div>
+          ))}
+        </div>
+      </section>
       <Card className="px-4 py-3">
-        <h2 className="m-0 pb-1 text-[16px] font-bold">Détail de mes gains</h2>
-        {lignes.length === 0 ? <p className="m-0 py-3 text-[14px] text-slate-500">Pas encore de gain. Chaque vente de votre réseau s’affichera ici.</p> : null}
+        <h2 className="m-0 pb-1 text-lg font-bold">Détail de mes gains</h2>
+        {lignes.length === 0 ? <p className="m-0 py-3 text-sm text-base-content/70">Pas encore de gain. Chaque vente de votre réseau s’affichera ici.</p> : null}
         {lignes.map((l, i) => (
-          <div key={i} className="flex items-center justify-between gap-3 py-2.5 border-t border-slate-100 first:border-t-0">
+          <div key={i} className="flex items-center justify-between gap-3 py-2.5 border-t border-base-300 first:border-t-0">
             <span className="flex flex-col min-w-0">
-              <b className="text-[14px] truncate">{l.titre}</b>
-              <span className="text-[12px] text-slate-500">
+              <b className="text-base truncate">{l.titre}</b>
+              <span className="text-xs text-base-content/70">
                 {l.sous} · {heure(l.t)}
               </span>
             </span>
-            {l.plus ? <b className="text-[14px] text-green-700 whitespace-nowrap">+{fcfa(l.m)}</b> : <span className="flex flex-col items-end gap-1"><b className="text-[14px] text-slate-700 whitespace-nowrap">−{fcfa(l.m)}</b>{l.statut === 'pending' || l.statut === 'sending' ? <Chip tone="amber">En cours</Chip> : null}</span>}
+            {l.plus ? <b className="np-chiffres text-base text-success whitespace-nowrap">+{fcfa(l.m)}</b> : <span className="flex flex-col items-end gap-1"><b className="np-chiffres text-base text-base-content/85 whitespace-nowrap">−{fcfa(l.m)}</b>{l.statut === 'pending' || l.statut === 'sending' ? <Chip tone="amber">En cours</Chip> : null}</span>}
           </div>
         ))}
       </Card>

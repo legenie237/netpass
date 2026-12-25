@@ -73,7 +73,7 @@ export function MesPrix() {
     );
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-[13px] text-slate-600">
+      <p className="m-0 text-sm text-base-content/75">
         Choisissez le prix que paient vos clients. Il ne peut pas être plus bas que ce que vous payez. <b>La différence est votre gain.</b> Laissez vide pour vendre au prix habituel.
       </p>
       {lignes.map((p) => {
@@ -82,9 +82,9 @@ export function MesPrix() {
         const gain = Math.max(0, prix - p.base);
         const trop = v !== '' && (prix < p.min || prix > p.max);
         return (
-          <div key={p.id} className="rounded-2xl border border-slate-200 p-3 flex flex-col gap-2">
+          <div key={p.id} className="rounded-box border border-base-300 p-3 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <b className="text-[15px]">{p.name}</b>
+              <b className="text-base">{p.name}</b>
               {v ? <Chip tone="amber">Mon prix</Chip> : <Chip>Prix habituel</Chip>}
             </div>
             <input
@@ -95,8 +95,8 @@ export function MesPrix() {
               onChange={(e) => setSaisie({ ...saisie, [p.id]: e.target.value.replace(/[^\d]/g, '') })}
               aria-label={`Mon prix client pour ${p.name}`}
             />
-            <span className={`text-[12px] ${trop ? 'text-red-600' : 'text-slate-600'}`}>
-              Je paie {fcfa(p.base)} · {trop ? `entre ${fcfa(p.min)} et ${fcfa(p.max)}` : <b className="text-[#0f766e]">je gagne {fcfa(gain)}</b>}
+            <span className={`text-xs ${trop ? 'text-error' : 'text-base-content/75'}`}>
+              Je paie {fcfa(p.base)} · {trop ? `entre ${fcfa(p.min)} et ${fcfa(p.max)}` : <b className="text-primary">je gagne {fcfa(gain)}</b>}
             </span>
           </div>
         );

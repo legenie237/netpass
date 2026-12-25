@@ -54,20 +54,20 @@ export function PrixReseau() {
   if (!plans) return err ? <Alert>{err}</Alert> : <div className="py-10 flex justify-center"><Spinner /></div>;
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-[14px] text-slate-600">
+      <p className="m-0 text-sm text-base-content/75">
         Vos distributeurs et vos revendeurs directs paient ce prix. Chaque distributeur fixe ensuite les prix de ses revendeurs, jamais en dessous, et gagne la différence. Les vendeurs et leur réseau ne sont pas concernés.
       </p>
       <Card className="px-4 py-1">
         {plans.map((p) => (
-          <div key={p.id} className="flex items-center justify-between gap-3 py-3 border-t border-slate-100 first:border-t-0">
+          <div key={p.id} className="flex items-center justify-between gap-3 py-3 border-t border-base-300 first:border-t-0">
             <span className="flex flex-col min-w-0">
-              <b className="text-[15px]">{p.name}</b>
-              <span className="text-[12px] text-slate-500">
+              <b className="text-base">{p.name}</b>
+              <span className="text-xs text-base-content/70">
                 Geny {fcfa(p.geny)} · je gagne {fcfa(Math.max(0, (Number(saisie[p.id]) || 0) - p.geny))}
               </span>
             </span>
             <input
-              className="h-11 w-24 shrink-0 rounded-xl border border-slate-300 bg-white text-slate-900 px-2.5 text-right text-[16px]"
+              className="h-11 w-24 shrink-0 rounded-field border border-base-content/20 bg-base-100 text-base-content px-2.5 text-right text-base"
               inputMode="numeric"
               aria-label={`Prix fixe de ${p.name}`}
               value={saisie[p.id] ?? ''}

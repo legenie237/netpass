@@ -74,7 +74,7 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
     );
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-[13px] text-slate-600">
+      <p className="m-0 text-sm text-base-content/75">
         Prix que <b>{nom}</b> paie pour chaque forfait, rien que pour lui. C’est exactement le prix qu’il voit et qu’il paie. Laissez vide pour garder le prix général de son rang. Ce prix reste en place même si vous changez le prix général ou votre commission.
       </p>
       {lignes.map((p) => {
@@ -82,9 +82,9 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
         const prix = v ? Math.round(Number(v)) || 0 : p.general;
         const gain = Math.max(0, prix - p.my_cost);
         return (
-          <div key={p.id} className="rounded-2xl border border-slate-200 p-3 flex flex-col gap-2">
+          <div key={p.id} className="rounded-box border border-base-300 p-3 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <b className="text-[15px]">{p.name}</b>
+              <b className="text-base">{p.name}</b>
               {v ? <Chip tone="amber">Prix à lui</Chip> : <Chip>Prix général</Chip>}
             </div>
             <div className="flex items-center gap-2">
@@ -97,13 +97,13 @@ export function PrixRevendeur({ url, nom, promoted, onFini }: { url: string; nom
                 aria-label={`Prix de ${p.name} pour ${nom}`}
               />
               {v ? (
-                <button type="button" className="shrink-0 h-12 px-3 rounded-xl border border-slate-300 text-[13px] font-semibold" onClick={() => setSaisie({ ...saisie, [p.id]: '' })}>
+                <button type="button" className="shrink-0 h-12 px-3 rounded-field border border-base-content/20 text-sm font-semibold" onClick={() => setSaisie({ ...saisie, [p.id]: '' })}>
                   Général
                 </button>
               ) : null}
             </div>
-            <span className="text-[12px] text-slate-600">
-              Il paie <b>{fcfa(prix)}</b> · mon coût {fcfa(p.my_cost)} · <b className="text-[#0f766e]">je gagne {fcfa(gain)}</b>
+            <span className="text-xs text-base-content/75">
+              Il paie <b>{fcfa(prix)}</b> · mon coût {fcfa(p.my_cost)} · <b className="text-primary">je gagne {fcfa(gain)}</b>
             </span>
           </div>
         );
@@ -170,23 +170,23 @@ function CopierPrix({ url, nom }: { url: string; nom: string }) {
   const qq = q.trim().toLowerCase();
   const vus = (gens || []).filter((g) => !qq || g.login.includes(qq) || (g.name || '').toLowerCase().includes(qq));
   return (
-    <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-3 flex flex-col gap-2">
-      <b className="text-[15px]">Réutiliser les prix de {nom}</b>
-      <p className="m-0 text-[13px] text-slate-600">Cochez une ou plusieurs personnes : elles paieront les mêmes prix que {nom} (enregistrez d’abord ses prix si vous venez de les changer).</p>
+    <div className="rounded-box border border-primary/30 bg-primary/10 p-3 flex flex-col gap-2">
+      <b className="text-base">Réutiliser les prix de {nom}</b>
+      <p className="m-0 text-sm text-base-content/75">Cochez une ou plusieurs personnes : elles paieront les mêmes prix que {nom} (enregistrez d’abord ses prix si vous venez de les changer).</p>
       {gens === null ? (
         <Spinner />
       ) : (
         <>
           <input className={inputCls} placeholder="Rechercher un nom…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher une personne" />
           <div className="max-h-64 overflow-y-auto flex flex-col">
-            {vus.length === 0 ? <span className="text-[13px] text-slate-500 py-2">Personne d’autre pour le moment.</span> : null}
+            {vus.length === 0 ? <span className="text-sm text-base-content/70 py-2">Personne d’autre pour le moment.</span> : null}
             {vus.map((g) => {
               const on = coches.includes(g.login);
               return (
-                <label key={g.login} className="flex items-center gap-2 py-2 border-b border-slate-200 last:border-0 cursor-pointer">
-                  <input type="checkbox" className="w-5 h-5 accent-[#0f766e]" checked={on} onChange={() => setCoches(on ? coches.filter((x) => x !== g.login) : [...coches, g.login])} />
-                  <span className="flex-1 text-[14px]">
-                    {g.name || g.login} <span className="text-slate-500 text-[12px]">@{g.login}</span>
+                <label key={g.login} className="flex items-center gap-2 py-2 border-b border-base-300 last:border-0 cursor-pointer">
+                  <input type="checkbox" className="w-5 h-5 accent-primary" checked={on} onChange={() => setCoches(on ? coches.filter((x) => x !== g.login) : [...coches, g.login])} />
+                  <span className="flex-1 text-sm">
+                    {g.name || g.login} <span className="text-base-content/70 text-xs">@{g.login}</span>
                   </span>
                   {g.promoted ? <Chip tone="amber">Distributeur</Chip> : null}
                 </label>
@@ -194,7 +194,7 @@ function CopierPrix({ url, nom }: { url: string; nom: string }) {
             })}
           </div>
           {vus.length > 1 ? (
-            <button type="button" className="self-start text-[13px] underline text-[#0f766e]" onClick={() => setCoches(Array.from(new Set([...coches, ...vus.map((g) => g.login)])))}>
+            <button type="button" className="self-start text-sm underline text-primary" onClick={() => setCoches(Array.from(new Set([...coches, ...vus.map((g) => g.login)])))}>
               Tout cocher
             </button>
           ) : null}
@@ -273,10 +273,10 @@ export function GainsReseau({ url }: { url: string }) {
         </div>
       ) : (
         <>
-          <div className="rounded-2xl bg-[#0f766e] text-white p-4 flex flex-col gap-1">
-            <span className="text-[13px] opacity-90">Je gagne sur mes distributeurs et leurs revendeurs</span>
-            <b className="text-[28px] leading-tight">{fcfa(surDistribs)}</b>
-            <span className="text-[13px] opacity-90">
+          <div className="rounded-box bg-primary text-primary-content p-4 flex flex-col gap-1">
+            <span className="text-sm opacity-90">Je gagne sur mes distributeurs et leurs revendeurs</span>
+            <b className="text-3xl leading-tight">{fcfa(surDistribs)}</b>
+            <span className="text-sm opacity-90">
               + {fcfa(data.direct.my_gain)} sur mes ventes et mes revendeurs simples · total {fcfa(data.total.my_gain)}
             </span>
           </div>
@@ -286,19 +286,19 @@ export function GainsReseau({ url }: { url: string }) {
             </Card>
           ) : (
             data.distributors.map((d) => (
-              <button key={d.login} type="button" onClick={() => setOuvert(d)} className="text-left bg-white rounded-2xl border border-slate-200 px-3.5 py-3 flex items-center justify-between gap-3">
+              <button key={d.login} type="button" onClick={() => setOuvert(d)} className="text-left bg-base-100 rounded-box border border-base-300 px-3.5 py-3 flex items-center justify-between gap-3">
                 <span className="flex flex-col min-w-0">
-                  <b className="text-[15px] truncate">{d.name}</b>
-                  <span className="text-[12px] text-slate-500">
+                  <b className="text-base truncate">{d.name}</b>
+                  <span className="text-xs text-base-content/70">
                     {d.total.sales} ventes · {d.resellers.length} revendeurs actifs{!d.enabled ? ' · bloqué' : ''}
                   </span>
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
                   <span className="flex flex-col items-end">
-                    <b className="text-[15px] text-[#0f766e]">{fcfa(d.total.my_gain)}</b>
-                    <span className="text-[11px] text-slate-500">ma part · sa part {fcfa(d.total.dist_gain)}</span>
+                    <b className="text-base text-primary">{fcfa(d.total.my_gain)}</b>
+                    <span className="text-xs text-base-content/70">ma part · sa part {fcfa(d.total.dist_gain)}</span>
                   </span>
-                  <Icon name="chevron" size={18} className="text-slate-400" />
+                  <Icon name="chevron" size={18} className="text-base-content/60" />
                 </span>
               </button>
             ))
@@ -315,8 +315,8 @@ export function GainsReseau({ url }: { url: string }) {
 function Case({ t, v, fort }: { t: string; v: string; fort?: boolean }) {
   return (
     <div className="flex flex-col">
-      <span className="text-[11px] text-slate-500">{t}</span>
-      <b className={`text-[14px] ${fort ? 'text-[#0f766e]' : ''}`}>{v}</b>
+      <span className="text-xs text-base-content/70">{t}</span>
+      <b className={`text-sm ${fort ? 'text-primary' : ''}`}>{v}</b>
     </div>
   );
 }
@@ -324,30 +324,30 @@ function Case({ t, v, fort }: { t: string; v: string; fort?: boolean }) {
 function DetailDistrib({ d }: { d: Distrib }) {
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-[13px] text-slate-500">
+      <p className="m-0 text-sm text-base-content/70">
         {d.total.sales} ventes dans son réseau sur la période. Chaque part est comptée à part : la sienne ne touche jamais la vôtre.
       </p>
-      <div className="rounded-2xl bg-[#0f766e] text-white p-4 flex flex-col gap-0.5">
-        <span className="text-[13px] opacity-90">Ma part sur {d.name} (pour moi)</span>
-        <b className="text-[26px] leading-tight">{fcfa(d.total.my_gain)}</b>
-        <span className="text-[12px] opacity-90">Ce que je gagne sur ses achats et ceux de ses revendeurs.</span>
+      <div className="rounded-box bg-primary text-primary-content p-4 flex flex-col gap-0.5">
+        <span className="text-sm opacity-90">Ma part sur {d.name} (pour moi)</span>
+        <b className="text-2xl leading-tight">{fcfa(d.total.my_gain)}</b>
+        <span className="text-xs opacity-90">Ce que je gagne sur ses achats et ceux de ses revendeurs.</span>
       </div>
-      <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 flex flex-col gap-2">
+      <div className="rounded-box border-2 border-warning/40 bg-warning/10 p-4 flex flex-col gap-2">
         <div className="flex flex-col gap-0.5">
-          <span className="text-[13px] text-amber-900">Part de {d.name} (pour lui)</span>
-          <b className="text-[26px] leading-tight text-amber-900">{fcfa(d.total.dist_gain)}</b>
-          <span className="text-[12px] text-amber-900/80">Ce qu’il gagne sur la période. C’est son argent, à lui verser.</span>
+          <span className="text-sm text-warning">Part de {d.name} (pour lui)</span>
+          <b className="text-2xl leading-tight text-warning">{fcfa(d.total.dist_gain)}</b>
+          <span className="text-xs text-warning">Ce qu’il gagne sur la période. C’est son argent, à lui verser.</span>
         </div>
         {d.balance ? (
-          <div className="grid grid-cols-3 gap-2 border-t border-amber-200 pt-2">
+          <div className="grid grid-cols-3 gap-2 border-t border-warning/40 pt-2">
             <Case t="Gagné (depuis le début)" v={fcfa(d.balance.earned)} />
             <Case t="Déjà payé" v={fcfa(d.balance.paid)} />
             <Case t="Reste à lui verser" v={fcfa(d.balance.available + d.balance.pending)} />
           </div>
         ) : null}
         {d.balance?.origine && d.balance.earned ? (
-          <div className="flex flex-col gap-1 border-t border-amber-200 pt-2 text-[12.5px] text-amber-900">
-            <b className="text-[13px]">D’où vient ce qu’il a gagné (depuis le début)</b>
+          <div className="flex flex-col gap-1 border-t border-warning/40 pt-2 text-xs text-warning">
+            <b className="text-sm">D’où vient ce qu’il a gagné (depuis le début)</b>
             <span>
               • Ses propres ventes : <b>{fcfa(d.balance.origine.ventes)}</b> ({d.balance.origine.ventes_n} ventes). Ce sont d’anciennes ventes, d’avant le 8 décembre : depuis, personne ne gagne sur ses propres achats.
             </span>
@@ -355,25 +355,25 @@ function DetailDistrib({ d }: { d: Distrib }) {
               • Les ventes de ses revendeurs : <b>{fcfa(d.balance.origine.reseau)}</b> ({d.balance.origine.reseau_n} ventes)
               {d.balance.origine.ancien_reseau ? `, dont ${fcfa(d.balance.origine.ancien_reseau)} de revendeurs qui ne sont plus chez lui (ventes faites avant)` : ''}.
             </span>
-            <span className="text-amber-900/80">Ce qui reste dû lui reste dû. Les nouvelles ventes ne lui rapportent que sur ses revendeurs.</span>
+            <span className="text-warning">Ce qui reste dû lui reste dû. Les nouvelles ventes ne lui rapportent que sur ses revendeurs.</span>
           </div>
         ) : null}
         {d.balance && d.balance.pending ? (
-          <span className="text-[12px] text-amber-900/80">Dont {fcfa(d.balance.pending)} déjà demandés en retrait.</span>
+          <span className="text-xs text-warning">Dont {fcfa(d.balance.pending)} déjà demandés en retrait.</span>
         ) : null}
       </div>
-      <h3 className="m-0 text-[15px] font-bold">Ses propres ventes</h3>
-      <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 p-3">
+      <h3 className="m-0 text-base font-bold">Ses propres ventes</h3>
+      <div className="grid grid-cols-3 gap-2 rounded-box border border-base-300 p-3">
         <Case t="Ventes" v={String(d.own.sales)} />
         <Case t="Ma part" v={fcfa(d.own.my_gain)} fort />
         <Case t="Sa part" v={fcfa(d.own.dist_gain)} />
       </div>
-      <h3 className="m-0 text-[15px] font-bold">Ses revendeurs</h3>
-      {d.resellers.length === 0 ? <p className="m-0 text-[13px] text-slate-500">Pas encore de vente de ses revendeurs sur cette période.</p> : null}
+      <h3 className="m-0 text-base font-bold">Ses revendeurs</h3>
+      {d.resellers.length === 0 ? <p className="m-0 text-sm text-base-content/70">Pas encore de vente de ses revendeurs sur cette période.</p> : null}
       {d.resellers.map((r) => (
-        <div key={r.login} className="rounded-2xl border border-slate-200 p-3 flex flex-col gap-2">
+        <div key={r.login} className="rounded-box border border-base-300 p-3 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <b className="text-[14px] truncate">{r.name}</b>
+            <b className="text-sm truncate">{r.name}</b>
             {r.promoted ? <Chip tone="amber">Sous-distributeur</Chip> : null}
           </div>
           <div className="grid grid-cols-3 gap-2">
@@ -382,14 +382,14 @@ function DetailDistrib({ d }: { d: Distrib }) {
             <Case t={`Part de ${d.name.split(' ')[0]}`} v={fcfa(r.dist_gain)} />
           </div>
           {r.resellers && r.resellers.length ? (
-            <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-2">
-              <span className="text-[12px] text-slate-500">Ses revendeurs à lui (3e génération)</span>
+            <div className="flex flex-col gap-1.5 border-t border-base-300 pt-2">
+              <span className="text-xs text-base-content/70">Ses revendeurs à lui (3e génération)</span>
               {r.resellers.map((s) => (
-                <div key={s.login} className="flex items-center justify-between gap-2 text-[13px]">
+                <div key={s.login} className="flex items-center justify-between gap-2 text-sm">
                   <span className="truncate">
                     {s.name} · {s.sales} ventes
                   </span>
-                  <b className="text-[#0f766e] shrink-0">{fcfa(s.my_gain)}</b>
+                  <b className="text-primary shrink-0">{fcfa(s.my_gain)}</b>
                 </div>
               ))}
             </div>
@@ -398,14 +398,14 @@ function DetailDistrib({ d }: { d: Distrib }) {
       ))}
       {d.plans.length ? (
         <>
-          <h3 className="m-0 text-[15px] font-bold">Par forfait</h3>
+          <h3 className="m-0 text-base font-bold">Par forfait</h3>
           <div className="flex flex-col gap-1.5">
             {d.plans.map((p) => (
-              <div key={p.plan_name} className="flex items-center justify-between gap-2 text-[13px]">
+              <div key={p.plan_name} className="flex items-center justify-between gap-2 text-sm">
                 <span className="truncate">
                   {p.plan_name} · {p.sales} ventes
                 </span>
-                <b className="text-[#0f766e] shrink-0">{fcfa(p.my_gain)}</b>
+                <b className="text-primary shrink-0">{fcfa(p.my_gain)}</b>
               </div>
             ))}
           </div>

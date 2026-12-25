@@ -79,7 +79,7 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' 
   );
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {!estDistrib ? (
         <Segments
           value={onglet}
@@ -92,13 +92,13 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' 
         />
       ) : null}
       {onglet === 'vendeurs' ? <Vendeurs /> : (<>
-      <label className="h-12 rounded-xl border border-slate-300 bg-white px-3 flex items-center gap-2 focus-within:border-[#0f766e]">
-        <Icon name="search" size={18} className="text-slate-400 shrink-0" />
-        <input type="search" className="w-full h-full bg-transparent outline-none text-[15px] text-slate-900" placeholder="Chercher un nom ou un numéro" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Chercher dans mon réseau" />
+      <label className="h-12 rounded-field border border-base-content/20 bg-base-100 px-3 flex items-center gap-2 focus-within:border-primary">
+        <Icon name="search" size={18} className="text-base-content/60 shrink-0" />
+        <input type="search" className="w-full h-full bg-transparent outline-none text-base text-base-content" placeholder="Chercher un nom ou un numéro" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Chercher dans mon réseau" />
       </label>
-      {q.trim() && !estDistrib ? <p className="m-0 text-[12px] text-slate-500">Résultats dans tout mon réseau (distributeurs et revendeurs simples).</p> : null}
+      {q.trim() && !estDistrib ? <p className="m-0 text-xs text-base-content/70">Résultats dans tout mon réseau (distributeurs et revendeurs simples).</p> : null}
       {q.trim() ? null : (<>
-      <p className="m-0 text-[13px] text-slate-600">
+      <p className="m-0 text-sm text-base-content/75">
         {fixe
           ? onglet === 'distrib'
             ? 'Ils paient le prix fixe Netpass (Compte › Prix du réseau Netpass). Chacun fixe les prix de ses revendeurs et gagne la différence.'
@@ -110,40 +110,45 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' 
             : 'Ils paient juste le forfait. Toute la marge est pour vous.'}
       </p>
       {limites ? (
-        <div className="flex gap-2 text-[12px]">
+        <div className="grid grid-cols-2 gap-2.5">
           {[
             { n: limites.nb_distributeurs, max: limites.distributeurs, label: estDistrib ? 'sous-distributeurs' : 'distributeurs' },
             { n: limites.nb_revendeurs, max: limites.revendeurs, label: 'revendeurs simples' },
           ]
             .filter((x) => x.max > 0)
             .map((x) => (
-            <span key={x.label} className={`flex-1 rounded-xl border px-3 py-2 ${x.n >= x.max ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 bg-white text-slate-600'}`}>
-              <b className="text-[14px] text-slate-900">
-                {x.n} / {x.max}
-              </b>{' '}
-              {x.label}
-              {x.n > x.max ? ` · limite ${x.max} : comptes déjà créés gardés, plus d’ajout` : x.n === x.max ? ' · complet' : ''}
-            </span>
-          ))}
+              <div key={x.label} className="flex flex-col gap-1.5 text-xs">
+                <span className={x.n >= x.max ? 'text-warning' : 'text-base-content/75'}>
+                  <b className="np-chiffres text-lg text-base-content">
+                    {x.n} / {x.max}
+                  </b>{' '}
+                  {x.label}
+                  {x.n > x.max ? ` · limite ${x.max} : comptes déjà créés gardés, plus d’ajout` : x.n === x.max ? ' · complet' : ''}
+                </span>
+                <progress className={`progress mt-auto ${x.n >= x.max ? 'progress-warning' : 'progress-primary'}`} value={Math.min(x.n, x.max)} max={x.max} aria-label={x.label} />
+              </div>
+            ))}
         </div>
       ) : null}
-      <button type="button" onClick={() => setClassement(true)} className="text-left rounded-2xl bg-white border border-slate-200 px-3.5 py-3 flex items-center justify-between gap-3 min-h-14">
-        <span className="flex flex-col">
-          <b className="text-[15px]">Classement des revendeurs</b>
-          <span className="text-[12px] text-slate-600">Qui vend le plus dans mon réseau</span>
-        </span>
-        <Icon name="chevron" className="text-slate-400 shrink-0" />
-      </button>
-      <Classement open={classement} onClose={() => setClassement(false)} />
-      {!estDistrib && onglet === 'distrib' ? (
-        <button type="button" onClick={() => setGains(true)} className="text-left rounded-2xl bg-teal-50 border border-teal-200 px-3.5 py-3 flex items-center justify-between gap-3 min-h-16">
+      <Card className="overflow-hidden divide-y divide-base-300">
+        <button type="button" onClick={() => setClassement(true)} className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 min-h-16">
           <span className="flex flex-col">
-            <b className="text-[15px] text-[#115e59]">Ce que je gagne sur mes distributeurs</b>
-            <span className="text-[12px] text-slate-600">Distributeur par distributeur, et sur chacun de leurs revendeurs</span>
+            <b className="text-base leading-snug">Classement des revendeurs</b>
+            <span className="text-xs text-base-content/75">Qui vend le plus dans mon réseau</span>
           </span>
-          <Icon name="chevron" className="text-[#0f766e] shrink-0" />
+          <Icon name="chevron" size={18} className="text-base-content/60 shrink-0" />
         </button>
-      ) : null}
+        {!estDistrib && onglet === 'distrib' ? (
+          <button type="button" onClick={() => setGains(true)} className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 min-h-16">
+            <span className="flex flex-col">
+              <b className="text-base leading-snug">Ce que je gagne sur mes distributeurs</b>
+              <span className="text-xs text-base-content/75">Distributeur par distributeur, et sur chacun de leurs revendeurs</span>
+            </span>
+            <Icon name="chevron" size={18} className="text-base-content/60 shrink-0" />
+          </button>
+        ) : null}
+      </Card>
+      <Classement open={classement} onClose={() => setClassement(false)} />
       </>)}
       {err ? <Alert>{err}</Alert> : null}
       {liste === null ? (
@@ -155,14 +160,14 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' 
           {q.trim() ? <Empty title="Personne ne correspond" text="Essayez une autre partie du nom ou du numéro." /> : <Empty title="Personne ici pour l’instant" text="Ajoutez quelqu’un avec le bouton ci-dessous." />}
         </Card>
       ) : (
-        <div className="flex flex-col gap-2 lg:grid lg:grid-cols-2">
+        <div className="bg-base-100 border border-base-300 rounded-box overflow-hidden divide-y divide-base-300">
           {montres.map((r) => (
-            <button key={r.login} type="button" onClick={() => setChoisi(r)} className="text-left bg-white rounded-2xl border border-slate-200 px-3.5 py-3 flex items-center justify-between gap-3 min-h-16">
+            <button key={r.login} type="button" onClick={() => setChoisi(r)} className="w-full text-left px-4 py-3 flex items-center justify-between gap-3 min-h-17 hover:bg-base-content/5">
               <span className="flex items-center gap-3 min-w-0">
-                <span className={`w-10 h-10 shrink-0 rounded-full inline-flex items-center justify-center font-bold ${r.promoted ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}`}>{(r.name || r.login).slice(0, 1).toUpperCase()}</span>
+                <span className={`w-10 h-10 shrink-0 rounded-full inline-flex items-center justify-center font-bold ${r.promoted ? 'bg-accent/15 text-accent' : 'bg-base-300 text-base-content'}`}>{(r.name || r.login).slice(0, 1).toUpperCase()}</span>
                 <span className="flex flex-col min-w-0">
-                  <b className="text-[15px] truncate">{r.name}</b>
-                  <span className="text-[12px] text-slate-500 truncate">
+                  <b className="text-base truncate">{r.name}</b>
+                  <span className="text-xs text-base-content/70 truncate">
                     {r.stats.succeeded_orders} ventes{r.promoted && r.children_count ? ` · ${r.children_count} revendeurs` : ''}
                     {!r.enabled ? ' · bloqué' : ''}
                   </span>
@@ -171,13 +176,13 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' 
               <span className="flex flex-col items-end shrink-0">
                 {r.promoted && r.earnings ? (
                   <>
-                    <b className="text-[14px]">{fcfa(estDistrib ? r.earnings.earned : r.earnings.available + (r.earnings.pending || 0))}</b>
-                    <span className="text-[11px] text-slate-500">{estDistrib ? 'ses gains' : 'à lui verser'}</span>
+                    <b className="np-chiffres text-base">{fcfa(estDistrib ? r.earnings.earned : r.earnings.available + (r.earnings.pending || 0))}</b>
+                    <span className="text-xs text-base-content/70">{estDistrib ? 'ses gains' : 'à lui verser'}</span>
                   </>
                 ) : (
                   <>
-                    <b className="text-[14px]">{fcfa(r.stats.margin_fcfa)}</b>
-                    <span className="text-[11px] text-slate-500">{estDistrib ? 'mon gain' : 'ma marge'}</span>
+                    <b className="np-chiffres text-base">{fcfa(r.stats.margin_fcfa)}</b>
+                    <span className="text-xs text-base-content/70">{estDistrib ? 'mon gain' : 'ma marge'}</span>
                   </>
                 )}
               </span>
@@ -185,8 +190,8 @@ export function Reseau({ me, ouvrirAjout, onAjoutOuvert, rechercheInitiale = '' 
           ))}
         </div>
       )}
-      <div className="sticky bottom-[76px] lg:bottom-4 z-10 pt-1 pb-2">
-        <Button className="w-full min-h-14 text-[16px] shadow-lg" onClick={() => setAjout(true)}>
+      <div className="sticky bottom-16 lg:bottom-0 z-10 -mx-4 px-4 pt-6 pb-3 bg-gradient-to-t from-base-200 from-70% to-transparent">
+        <Button className="w-full min-h-14 text-lg" onClick={() => setAjout(true)}>
           <Icon name="plus" /> Ajouter quelqu’un
         </Button>
       </div>
@@ -247,7 +252,7 @@ function Ajouter({ me, limites, open, onClose, onCree, defaultDistrib }: { me: P
       {cree ? (
         <>
           <Alert tone="green">Le compte de {cree.name} est prêt. Envoyez-lui ses accès.</Alert>
-          <div className="bg-slate-100 rounded-xl p-3 text-[15px] flex flex-col gap-1">
+          <div className="bg-base-200 rounded-field p-3 text-base flex flex-col gap-1">
             <span>
               Identifiant : <b className="font-mono">{cree.login}</b>
             </span>
@@ -260,7 +265,7 @@ function Ajouter({ me, limites, open, onClose, onCree, defaultDistrib }: { me: P
               <Icon name="copy" size={18} />
               {copie ? 'Copié' : 'Copier'}
             </Button>
-            <a href={lienWhatsApp(texte, cree.phone)} target="_blank" rel="noreferrer" className="min-h-12 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 bg-[#16a34a] text-white">
+            <a href={lienWhatsApp(texte, cree.phone)} target="_blank" rel="noreferrer" className="min-h-12 rounded-field font-semibold text-base inline-flex items-center justify-center gap-2 bg-[#15803d] text-white">
               <Icon name="share" size={18} /> WhatsApp
             </a>
           </div>
@@ -285,10 +290,10 @@ function Ajouter({ me, limites, open, onClose, onCree, defaultDistrib }: { me: P
                   type="button"
                   onClick={() => setDistrib(o.v)}
                   aria-pressed={distrib === o.v}
-                  className={`min-h-16 rounded-xl px-2 flex flex-col items-center justify-center gap-0.5 text-[14px] font-semibold ${distrib === o.v ? 'border-2 border-[#0f766e] bg-teal-50' : 'border border-slate-300 bg-white'}`}
+                  className={`min-h-16 rounded-field px-2 flex flex-col items-center justify-center gap-0.5 text-sm font-semibold ${distrib === o.v ? 'border-2 border-primary bg-primary/10' : 'border border-base-content/20 bg-base-100'}`}
                 >
                   {o.t}
-                  <span className="text-[12px] font-normal text-slate-500">{o.s}</span>
+                  <span className="text-xs font-normal text-base-content/70">{o.s}</span>
                 </button>
               ))}
             </div>
@@ -296,7 +301,7 @@ function Ajouter({ me, limites, open, onClose, onCree, defaultDistrib }: { me: P
           <Field label="Mot de passe (facultatif)" hint="Laissez vide : Netpass en crée un pour vous.">
             <input className={inputCls} value={mdp} onChange={(e) => setMdp(e.target.value)} autoComplete="new-password" />
           </Field>
-          <p className="m-0 text-[13px] text-slate-600 bg-slate-100 rounded-xl px-3 py-2.5">L’identifiant est créé tout seul à partir du nom (ex. marie.ngo).</p>
+          <p className="m-0 text-sm text-base-content/75 bg-base-200 rounded-field px-3 py-2.5">L’identifiant est créé tout seul à partir du nom (ex. marie.ngo).</p>
           {err ? <Alert>{err}</Alert> : null}
           <Button onClick={creer} loading={busy}>
             Créer le compte
@@ -358,48 +363,48 @@ function Fiche({ me, limites, r, onClose, onChange }: { me: PortalMe; limites: L
       <div className="flex items-center gap-2 flex-wrap">
         <Chip tone={r.promoted ? 'amber' : 'gray'}>{r.promoted ? (me.role === 'reseller' ? 'Sous-distributeur' : 'Distributeur') : 'Revendeur simple'}</Chip>
         <Chip tone={r.enabled ? 'green' : 'red'}>{r.enabled ? 'Actif' : 'Bloqué'}</Chip>
-        <span className="text-[13px] text-slate-500 font-mono">{r.login}</span>
+        <span className="text-sm text-base-content/70 font-mono">{r.login}</span>
       </div>
-      <dl className="grid grid-cols-2 gap-3 text-[14px] m-0">
+      <dl className="grid grid-cols-2 gap-3 text-sm m-0">
         <div>
-          <dt className="text-[12px] text-slate-500">Ventes réussies</dt>
+          <dt className="text-xs text-base-content/70">Ventes réussies</dt>
           <dd className="m-0 font-semibold">{r.stats.succeeded_orders}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-slate-500">Encaissé</dt>
+          <dt className="text-xs text-base-content/70">Encaissé</dt>
           <dd className="m-0 font-semibold">{fcfa(r.stats.revenue_fcfa)}</dd>
         </div>
         {r.promoted && r.earnings ? (
           <>
             <div>
-              <dt className="text-[12px] text-slate-500">Ses gains</dt>
+              <dt className="text-xs text-base-content/70">Ses gains</dt>
               <dd className="m-0 font-semibold">{fcfa(r.earnings.earned)}</dd>
             </div>
             {me.role !== 'reseller' ? (
               <div>
-                <dt className="text-[12px] text-slate-500">Reste à lui verser</dt>
-                <dd className="m-0 font-semibold text-amber-700">
+                <dt className="text-xs text-base-content/70">Reste à lui verser</dt>
+                <dd className="m-0 font-semibold text-warning">
                   {fcfa(r.earnings.available + (r.earnings.pending || 0))}
-                  {r.earnings.pending ? <span className="block text-[11px] font-normal text-slate-500">dont {fcfa(r.earnings.pending)} demandés en retrait</span> : null}
+                  {r.earnings.pending ? <span className="block text-xs font-normal text-base-content/70">dont {fcfa(r.earnings.pending)} demandés en retrait</span> : null}
                 </dd>
               </div>
             ) : null}
           </>
         ) : null}
         <div>
-          <dt className="text-[12px] text-slate-500">Téléphone</dt>
+          <dt className="text-xs text-base-content/70">Téléphone</dt>
           <dd className="m-0 font-semibold">{infos.phone || '—'}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-slate-500">Paiement MTN</dt>
+          <dt className="text-xs text-base-content/70">Paiement MTN</dt>
           <dd className="m-0 font-semibold">{infos.mtn || '—'}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-slate-500">Paiement Orange</dt>
+          <dt className="text-xs text-base-content/70">Paiement Orange</dt>
           <dd className="m-0 font-semibold">{infos.orange || '—'}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-slate-500">Dernière connexion</dt>
+          <dt className="text-xs text-base-content/70">Dernière connexion</dt>
           <dd className="m-0 font-semibold">{r.last_login_at ? heure(r.last_login_at) : 'jamais'}</dd>
         </div>
       </dl>

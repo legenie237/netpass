@@ -26,7 +26,7 @@ export function EspaceApi() {
             role="tab"
             aria-selected={o === id}
             onClick={() => setO(id)}
-            className={`min-h-10 px-4 rounded-full text-[14px] font-semibold border ${o === id ? 'bg-[#0f766e] border-[#0f766e] text-white' : 'bg-white border-slate-200 text-slate-700'}`}
+            className={`min-h-10 px-4 rounded-full text-sm font-semibold border ${o === id ? 'bg-primary border-primary text-primary-content' : 'bg-base-100 border-base-300 text-base-content/85'}`}
           >
             {label}
           </button>
@@ -66,8 +66,8 @@ export function VerifierCode() {
   const b = r?.balance;
   return (
     <Card className="px-4 py-3 flex flex-col gap-3">
-      <h2 className="m-0 text-[16px] font-bold">Vérifier un code</h2>
-      <p className="m-0 text-[13px] text-slate-600">Voir directement chez Geny le forfait d’un code, ce qu’il reste et les appareils connectés.</p>
+      <h2 className="m-0 text-lg font-bold">Vérifier un code</h2>
+      <p className="m-0 text-sm text-base-content/75">Voir directement chez Geny le forfait d’un code, ce qu’il reste et les appareils connectés.</p>
       <form onSubmit={verifier} className="flex gap-2">
         <input className={`${inputCls} font-mono`} placeholder="GENY-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" aria-label="Code à vérifier" />
         <Button type="submit" loading={busy} className="shrink-0 px-4">
@@ -76,7 +76,7 @@ export function VerifierCode() {
       </form>
       {err ? <Alert>{err}</Alert> : null}
       {b ? (
-        <div className="grid grid-cols-2 gap-2 text-[14px]">
+        <div className="grid grid-cols-2 gap-2 text-sm">
           <Info t="Forfait" v={b.plan_name || '—'} />
           <Info t="État" v={b.status || '—'} />
           <Info t="Reste" v={b.remaining_bytes === undefined ? '—' : octets(b.remaining_bytes)} />
@@ -86,11 +86,11 @@ export function VerifierCode() {
       ) : null}
       {r?.plans?.length ? (
         <div className="flex flex-col gap-1">
-          <span className="text-[12px] text-slate-500">Recharges possibles sur ce code</span>
+          <span className="text-xs text-base-content/70">Recharges possibles sur ce code</span>
           {r.plans.slice(0, 8).map((p: any) => (
-            <div key={p.id || p.plan_id} className="flex justify-between text-[13px] border-t border-slate-100 pt-1.5">
+            <div key={p.id || p.plan_id} className="flex justify-between text-sm border-t border-base-300 pt-1.5">
               <span>{p.name || p.plan_name}</span>
-              <span className="text-slate-500">{p.effect || p.topup_effect || ''}</span>
+              <span className="text-base-content/70">{p.effect || p.topup_effect || ''}</span>
             </div>
           ))}
         </div>
@@ -101,9 +101,9 @@ export function VerifierCode() {
 
 function Info({ t, v }: { t: string; v: string }) {
   return (
-    <div className="bg-slate-100 rounded-xl px-3 py-2 flex flex-col">
-      <span className="text-[11px] text-slate-500">{t}</span>
-      <b className="text-[14px] break-words">{v}</b>
+    <div className="bg-base-200 rounded-field px-3 py-2 flex flex-col">
+      <span className="text-xs text-base-content/70">{t}</span>
+      <b className="text-sm break-words">{v}</b>
     </div>
   );
 }
@@ -186,49 +186,49 @@ function Liste({ ressource }: { ressource: 'orders' | 'events' | 'ledger_earning
       ) : (
         <Card className="px-4 py-1">
           {lignes.map((x, i) => (
-            <div key={x.id || x.order_ref || i} className="py-2.5 border-t border-slate-100 first:border-t-0 flex items-start justify-between gap-3">
+            <div key={x.id || x.order_ref || i} className="py-2.5 border-t border-base-300 first:border-t-0 flex items-start justify-between gap-3">
               {ressource === 'orders' ? (
                 <>
                   <span className="flex flex-col min-w-0">
-                    <b className="text-[14px] truncate">{x.plan?.name || x.plan_id || '—'}</b>
-                    <span className="text-[12px] text-slate-500 truncate">
+                    <b className="text-sm truncate">{x.plan?.name || x.plan_id || '—'}</b>
+                    <span className="text-xs text-base-content/70 truncate">
                       {x.is_local ? (x.reseller_login ? `@${x.reseller_login}` : 'Ma boutique') : 'Hors Netpass'} · {x.mode} · {date(x.created_at)}
                     </span>
-                    <span className="text-[11px] text-slate-400 font-mono truncate">{x.order_ref}</span>
+                    <span className="text-xs text-base-content/60 font-mono truncate">{x.order_ref}</span>
                   </span>
                   <span className="flex flex-col items-end shrink-0 gap-1">
-                    <b className="text-[14px]">{fcfa(x.customer_price ?? 0)}</b>
+                    <b className="text-sm">{fcfa(x.customer_price ?? 0)}</b>
                     <Chip tone={STATUTS[x.status]?.tone || 'gray'}>{STATUTS[x.status]?.t || x.status}</Chip>
                   </span>
                 </>
               ) : ressource === 'events' ? (
                 <>
                   <span className="flex flex-col min-w-0">
-                    <b className="text-[14px] truncate">{x.type}</b>
-                    <span className="text-[12px] text-slate-500">{date(x.created_at)}</span>
+                    <b className="text-sm truncate">{x.type}</b>
+                    <span className="text-xs text-base-content/70">{date(x.created_at)}</span>
                   </span>
                   <span className="flex flex-col items-end shrink-0 gap-1">
                     <Chip tone={x.delivery?.status === 'delivered' ? 'green' : x.delivery?.status === 'failed' ? 'red' : 'amber'}>
                       {x.delivery?.status === 'delivered' ? 'Livré' : x.delivery?.status === 'failed' ? 'Échec' : 'En attente'} ({x.delivery?.attempts || 0})
                     </Chip>
-                    <span className="text-[11px] text-slate-500">HTTP {x.delivery?.last_status ?? '—'}</span>
+                    <span className="text-xs text-base-content/70">HTTP {x.delivery?.last_status ?? '—'}</span>
                   </span>
                 </>
               ) : (
                 <>
                   <span className="flex flex-col min-w-0">
-                    <b className="text-[14px] truncate">{x.kind || x.type || 'Mouvement'}</b>
-                    <span className="text-[12px] text-slate-500 truncate">
+                    <b className="text-sm truncate">{x.kind || x.type || 'Mouvement'}</b>
+                    <span className="text-xs text-base-content/70 truncate">
                       {date(x.created_at)}
                       {x.ref ? ` · ${x.ref}` : ''}
                     </span>
                   </span>
                   <span className="flex flex-col items-end shrink-0">
-                    <b className={`text-[14px] ${Number(x.amount) < 0 ? 'text-red-700' : 'text-green-700'}`}>
+                    <b className={`text-sm ${Number(x.amount) < 0 ? 'text-error' : 'text-success'}`}>
                       {Number(x.amount) > 0 ? '+' : ''}
                       {fcfa(x.amount)}
                     </b>
-                    {x.balance_after !== undefined ? <span className="text-[11px] text-slate-500">solde {fcfa(x.balance_after)}</span> : null}
+                    {x.balance_after !== undefined ? <span className="text-xs text-base-content/70">solde {fcfa(x.balance_after)}</span> : null}
                   </span>
                 </>
               )}

@@ -25,40 +25,40 @@ export function Connexion({ onConnecte }: { onConnecte: () => void }) {
     }
   }
   return (
-    <div className="min-h-screen bg-[#f1f5f4] flex flex-col" style={{ fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' }}>
-      <div className="bg-[#0f766e] text-white px-6 pt-14 pb-10">
+    <div className="min-h-screen bg-base-200 flex flex-col" style={{ fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' }}>
+      <div className="bg-primary text-primary-content px-6 pt-14 pb-10">
         <div className="max-w-sm mx-auto flex flex-col gap-3">
-          <img src="/netpass-192.png" alt="" width={56} height={56} className="rounded-2xl bg-white" />
-          <h1 className="m-0 text-[30px] font-bold">Netpass</h1>
-          <p className="m-0 text-teal-100 text-[16px]">Votre pass internet. En Mobile Money.</p>
+          <img src="/netpass-192.png" alt="" width={56} height={56} className="rounded-box bg-base-100" />
+          <h1 className="m-0 text-3xl font-bold">Netpass</h1>
+          <p className="m-0 text-primary-content/80 text-base">Votre pass internet. En Mobile Money.</p>
         </div>
       </div>
       <form onSubmit={entrer} className="max-w-sm w-full mx-auto px-6 -mt-5">
-        <div className="bg-white rounded-3xl border border-slate-200 p-5 flex flex-col gap-4 shadow-sm">
-          <h2 className="m-0 text-[19px] font-bold text-slate-900">Connexion</h2>
+        <div className="bg-base-100 rounded-box border border-base-300 p-5 flex flex-col gap-4 shadow-sm">
+          <h2 className="m-0 text-lg font-bold text-base-content">Connexion</h2>
           <Field label="Identifiant">
             <input className={inputCls} autoComplete="username" autoCapitalize="none" spellCheck={false} value={login} onChange={(e) => setLogin(e.target.value)} />
           </Field>
           <Field label="Mot de passe">
             <div className="relative">
               <input className={`${inputCls} pr-20`} type={voir ? 'text' : 'password'} autoComplete="current-password" value={mdp} onChange={(e) => setMdp(e.target.value)} />
-              <button type="button" onClick={() => setVoir((v) => !v)} className="absolute right-1 top-1/2 -translate-y-1/2 min-h-10 px-3 text-[13px] font-semibold text-[#0f766e]">
+              <button type="button" onClick={() => setVoir((v) => !v)} className="absolute right-1 top-1/2 -translate-y-1/2 min-h-10 px-3 text-sm font-semibold text-primary">
                 {voir ? 'Cacher' : 'Voir'}
               </button>
             </div>
           </Field>
           {err ? <Alert>{err}</Alert> : null}
-          <Button type="submit" loading={busy} className="min-h-14 text-[16px]">
+          <Button type="submit" loading={busy} className="min-h-14 text-base">
             Se connecter
           </Button>
-          <p className="m-0 text-[13px] text-slate-500 text-center">Mot de passe oublié ? Demandez-en un nouveau à votre vendeur.</p>
+          <p className="m-0 text-sm text-base-content/70 text-center">Mot de passe oublié ? Demandez-en un nouveau à votre vendeur.</p>
         </div>
       </form>
       <div className="max-w-sm w-full mx-auto px-6 mt-4">
         <ReglePub />
       </div>
       <section className="max-w-sm w-full mx-auto px-6 mt-6 mb-10 flex flex-col gap-2.5" aria-labelledby="titre-applis">
-        <h2 id="titre-applis" className="m-0 text-[13px] font-bold tracking-wide uppercase text-slate-500">
+        <h2 id="titre-applis" className="m-0 text-sm font-bold tracking-wide uppercase text-base-content/70">
           Télécharger l’application
         </h2>
         {APPLIS.map((a) => (
@@ -66,14 +66,14 @@ export function Connexion({ onConnecte }: { onConnecte: () => void }) {
             key={a.nom}
             href={a.chemin}
             download={a.fichier}
-            className="flex items-center gap-3 min-h-[60px] px-4 py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-900 shadow-sm active:scale-[0.99]"
+            className="flex items-center gap-3 min-h-[60px] px-4 py-2.5 rounded-box bg-base-100 border border-base-300 text-base-content shadow-sm active:scale-[0.99]"
           >
-            <span className="flex-none w-10 h-10 rounded-xl bg-[#0f766e] text-white inline-flex items-center justify-center text-[18px]" aria-hidden="true">
+            <span className="flex-none w-10 h-10 rounded-field bg-primary text-primary-content inline-flex items-center justify-center text-lg" aria-hidden="true">
               ↓
             </span>
             <span className="flex flex-col leading-tight">
-              <b className="text-[15px]">Appli Netpass · {a.nom}</b>
-              <span className="text-[12.5px] text-slate-500">{a.detail}</span>
+              <b className="text-base">Appli Netpass · {a.nom}</b>
+              <span className="text-xs text-base-content/70">{a.detail}</span>
             </span>
           </a>
         ))}

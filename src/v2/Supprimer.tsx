@@ -44,9 +44,9 @@ export function SupprimerCompte({ url, nom, vendeur, onFini }: { url: string; no
     );
   const autres = vendeur ? apercu.count : apercu.others || 0;
   return (
-    <div className="flex flex-col gap-2 rounded-2xl border border-red-200 bg-red-50 p-3">
-      <b className="text-[15px] text-red-900">Supprimer {nom} ?</b>
-      <ul className="m-0 pl-5 text-[14px] text-red-900 flex flex-col gap-1">
+    <div className="flex flex-col gap-2 rounded-box border border-error/35 bg-error/10 p-3">
+      <b className="text-base text-error">Supprimer {nom} ?</b>
+      <ul className="m-0 pl-5 text-sm text-error flex flex-col gap-1">
         <li>Il ne pourra plus se connecter. On ne peut pas annuler.</li>
         {autres > 0 ? (
           <li>

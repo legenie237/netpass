@@ -29,13 +29,13 @@ export function PartagerInfos({ infos, titre }: { infos: InfosCompte; titre?: st
   return (
     <div className="flex flex-col gap-2">
       {titre ? <Alert tone="green">{titre}</Alert> : null}
-      <pre className="m-0 bg-slate-100 rounded-xl p-3 text-[13px] leading-relaxed whitespace-pre-wrap font-sans">{texte}</pre>
+      <pre className="m-0 bg-base-200 rounded-field p-3 text-sm leading-relaxed whitespace-pre-wrap font-sans">{texte}</pre>
       <div className="grid grid-cols-2 gap-2">
         <Button kind="secondary" onClick={async () => setCopie(await copier(texte))}>
           <Icon name={copie ? 'check' : 'copy'} size={18} />
           {copie ? 'Copié' : 'Copier'}
         </Button>
-        <a href={lienWhatsApp(texte, infos.phone)} target="_blank" rel="noreferrer" className="min-h-12 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 bg-[#16a34a] text-white">
+        <a href={lienWhatsApp(texte, infos.phone)} target="_blank" rel="noreferrer" className="min-h-12 rounded-field font-semibold text-base inline-flex items-center justify-center gap-2 bg-[#15803d] text-white">
           <Icon name="share" size={18} /> WhatsApp
         </a>
       </div>
@@ -101,7 +101,7 @@ export function ChangerNumero({
     );
   }
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 p-3">
+    <div className="flex flex-col gap-3 rounded-box border border-base-300 p-3">
       <Field label="Téléphone (WhatsApp)">
         <input className={inputCls} inputMode="tel" value={tel} onChange={(e) => setTel(e.target.value)} placeholder="Ex. 677000000" />
       </Field>

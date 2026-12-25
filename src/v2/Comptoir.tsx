@@ -33,9 +33,9 @@ export function Comptoir({ go, max = 5 }: { go: (t: string) => void; max?: numbe
   return (
     <section className="flex flex-col gap-2" aria-label="Vente rapide">
       <div className="flex items-center justify-between">
-        <h2 className="m-0 text-[13px] font-bold tracking-wide text-slate-500 uppercase">Vente rapide</h2>
+        <h2 className="m-0 text-lg font-bold">Vente rapide</h2>
         {(plans?.length || 0) > max ? (
-          <button type="button" onClick={() => go('vendre')} className="min-h-9 text-[13px] font-semibold text-[#0f766e]">
+          <button type="button" onClick={() => go('vendre')} className="min-h-9 text-sm font-semibold text-primary">
             Tous les forfaits
           </button>
         ) : null}
@@ -45,32 +45,32 @@ export function Comptoir({ go, max = 5 }: { go: (t: string) => void; max?: numbe
           <Spinner />
         </div>
       ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+        <div className={`grid grid-cols-2 ${max === 3 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-2.5`}>
           {montres.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => go(`vendre:plan:${p.id}`)}
-              className="np-tuile text-left bg-white border border-slate-200 rounded-2xl px-3.5 py-3 min-h-[92px] flex flex-col justify-between gap-1 active:scale-[0.98] transition-transform"
+              className="np-tuile text-left bg-base-100 border border-base-300 rounded-box px-3.5 py-3 min-h-[92px] flex flex-col justify-between gap-1 active:scale-[0.98] transition-transform"
             >
               <span className="flex flex-col">
-                <b className="text-[15px] leading-tight text-slate-900 line-clamp-2">{p.name}</b>
-                <span className="text-[12px] text-slate-500">
+                <b className="text-base leading-tight text-base-content line-clamp-2">{p.name}</b>
+                <span className="text-xs text-base-content/70">
                   {octets(p.quota_bytes)} · {duree(p.duration_value, p.duration_unit)}
                 </span>
               </span>
-              <b className="text-[18px] text-[#0f766e]">{fcfa(p.price_fcfa)}</b>
+              <b className="np-chiffres text-xl text-primary">{fcfa(p.price_fcfa)}</b>
             </button>
           ))}
           <button
             type="button"
             onClick={() => go('vendre:recharger')}
-            className="np-tuile text-left bg-teal-50 border border-teal-200 rounded-2xl px-3.5 py-3 min-h-[92px] flex flex-col justify-between gap-1 active:scale-[0.98] transition-transform"
+            className="np-tuile text-left bg-primary/10 border border-primary/30 rounded-box px-3.5 py-3 min-h-[92px] flex flex-col justify-between gap-1 active:scale-[0.98] transition-transform"
           >
-            <span className="w-9 h-9 rounded-xl bg-white text-[#0f766e] inline-flex items-center justify-center">
+            <span className="w-9 h-9 rounded-field bg-base-100 text-primary inline-flex items-center justify-center">
               <Icon name="refresh" size={20} />
             </span>
-            <b className="text-[15px] leading-tight text-[#115e59]">Recharger ou vérifier un code</b>
+            <b className="text-base leading-tight text-primary">Recharger ou vérifier un code</b>
           </button>
         </div>
       )}
@@ -110,11 +110,11 @@ export function RechercheReseau({ go, texte = 'Chercher dans mon réseau' }: { g
       }}
       className="flex gap-2"
     >
-      <label className="flex-1 h-12 rounded-xl border border-slate-300 bg-white px-3 flex items-center gap-2 focus-within:border-[#0f766e]">
-        <Icon name="search" size={18} className="text-slate-400 shrink-0" />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={texte} aria-label={texte} className="w-full h-full bg-transparent outline-none text-[15px] text-slate-900" />
+      <label className="flex-1 h-12 rounded-field border border-base-content/20 bg-base-100 px-3 flex items-center gap-2 focus-within:border-primary">
+        <Icon name="search" size={18} className="text-base-content/60 shrink-0" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={texte} aria-label={texte} className="w-full h-full bg-transparent outline-none text-base text-base-content" />
       </label>
-      <button type="button" onClick={() => go('reseau:ajouter')} className="h-12 px-3.5 rounded-xl bg-[#0f766e] text-white font-semibold text-[14px] inline-flex items-center gap-1.5 shrink-0">
+      <button type="button" onClick={() => go('reseau:ajouter')} className="h-12 px-3.5 rounded-field bg-primary text-primary-content font-semibold text-sm inline-flex items-center gap-1.5 shrink-0">
         <Icon name="plus" size={18} /> Ajouter
       </button>
     </form>

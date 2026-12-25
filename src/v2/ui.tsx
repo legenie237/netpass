@@ -4,8 +4,14 @@ import { createPortal } from 'react-dom';
 
 export const C = { teal: '#0f766e', tealDark: '#115e59', tealSoft: '#ccfbf1', ink: '#0f172a', muted: '#475569', line: '#e2e8f0', bg: '#f1f5f4' };
 
-type IconName = 'home' | 'cart' | 'list' | 'users' | 'wallet' | 'gear' | 'plus' | 'refresh' | 'back' | 'copy' | 'share' | 'logout' | 'check' | 'x' | 'search' | 'phone' | 'devices' | 'chevron' | 'bell';
+type IconName = 'home' | 'cart' | 'list' | 'users' | 'wallet' | 'gear' | 'plus' | 'refresh' | 'back' | 'copy' | 'share' | 'logout' | 'check' | 'x' | 'search' | 'phone' | 'devices' | 'chevron' | 'bell' | 'key' | 'lock' | 'chat' | 'megaphone' | 'tag' | 'percent';
 const PATHS: Record<IconName, string> = {
+  key: 'M15.5 7.5l3 3L22 7l-3-3 M21 2l-9.6 9.6 M7.5 21a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11',
+  lock: 'M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z M7 11V7a5 5 0 0 1 10 0v4',
+  chat: 'M7.9 20A9 9 0 1 0 4 16.1L2 22z',
+  megaphone: 'M3 11l18-5v12L3 14z M11.6 16.8a3 3 0 1 1-5.8-1.6',
+  tag: 'M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z M7.5 7.5h.01',
+  percent: 'M19 5L5 19 M6.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5 M17.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5',
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
   cart: 'M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6 M9 20h.01 M17 20h.01',
   list: 'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01',
@@ -37,7 +43,7 @@ export function Icon({ name, size = 22, className = '' }: { name: IconName; size
 }
 
 export function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <div className={`bg-white rounded-2xl border border-slate-200 ${className}`}>{children}</div>;
+  return <div className={`bg-base-100 rounded-box border border-base-300 ${className}`}>{children}</div>;
 }
 
 export function Button({
@@ -57,14 +63,9 @@ export function Button({
   className?: string;
   loading?: boolean;
 }) {
-  const k = {
-    primary: 'bg-[#0f766e] text-white hover:bg-[#115e59] disabled:bg-slate-300',
-    secondary: 'bg-white text-slate-900 border border-slate-300 hover:bg-slate-50 disabled:text-slate-400',
-    danger: 'bg-white text-red-700 border border-red-200 hover:bg-red-50',
-    ghost: 'bg-transparent text-[#0f766e] hover:bg-teal-50',
-  }[kind];
+  const k = { primary: 'btn-primary', secondary: 'bg-base-100 border-base-content/20', danger: 'btn-error btn-outline', ghost: 'btn-ghost text-primary' }[kind];
   return (
-    <button type={type} onClick={onClick} disabled={disabled || loading} className={`min-h-12 px-4 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 transition-colors ${k} ${className}`}>
+    <button type={type} onClick={onClick} disabled={disabled || loading} className={`btn h-auto min-h-12 px-4 text-base ${k} ${className}`}>
       {loading ? <Spinner small /> : null}
       {children}
     </button>
@@ -72,28 +73,39 @@ export function Button({
 }
 
 export function Spinner({ small }: { small?: boolean }) {
-  return <span className={`inline-block rounded-full border-2 border-current border-t-transparent animate-spin ${small ? 'w-4 h-4' : 'w-7 h-7 text-[#0f766e]'}`} aria-label="Chargement" />;
+  return <span className={`loading loading-spinner ${small ? 'loading-xs' : 'loading-lg text-primary'}`} aria-label="Chargement" />;
 }
 
 export function Chip({ children, tone = 'gray' }: { children: React.ReactNode; tone?: 'green' | 'amber' | 'red' | 'gray' | 'teal' }) {
-  const t = { green: 'bg-green-100 text-green-800', amber: 'bg-amber-100 text-amber-800', red: 'bg-red-100 text-red-800', gray: 'bg-slate-100 text-slate-700', teal: 'bg-teal-100 text-teal-800' }[tone];
-  return <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${t}`}>{children}</span>;
+  const t = { green: 'badge-success', amber: 'badge-warning', red: 'badge-error', gray: 'badge-ghost', teal: 'badge-primary' }[tone];
+  return <span className={`badge badge-sm font-semibold whitespace-nowrap ${tone === 'gray' ? '' : 'badge-soft'} ${t}`}>{children}</span>;
 }
 
-export function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+/** État en une ligne : un point de couleur et le mot, plus discret qu'une pastille répétée sur chaque ligne */
+export function Etat({ children, tone = 'gray' }: { children: React.ReactNode; tone?: 'green' | 'amber' | 'red' | 'gray' }) {
+  const t = { green: 'status-success', amber: 'status-warning', red: 'status-error', gray: 'status-neutral' }[tone];
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-xs whitespace-nowrap ${tone === 'red' ? 'text-error' : tone === 'amber' ? 'text-warning' : 'text-base-content/70'}`}>
+      <span className={`status ${t}`} aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+export function Field({ label, children, hint, grand }: { label: string; children: React.ReactNode; hint?: string; grand?: boolean }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[13px] font-semibold text-slate-700">{label}</span>
+      <span className={grand ? 'text-lg font-bold pb-1' : 'text-sm font-semibold text-base-content/85'}>{label}</span>
       {children}
-      {hint ? <span className="text-[12px] text-slate-500">{hint}</span> : null}
+      {hint ? <span className="text-xs text-base-content/70">{hint}</span> : null}
     </label>
   );
 }
-export const inputCls = 'h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[16px] text-slate-900 outline-none focus:border-[#0f766e] focus:ring-2 focus:ring-teal-100';
+export const inputCls = 'input h-12 w-full text-base focus:border-primary focus:outline-primary';
 
 export function Alert({ children, tone = 'red' }: { children: React.ReactNode; tone?: 'red' | 'green' | 'amber' | 'teal' }) {
-  const t = { red: 'bg-red-50 text-red-800 border-red-200', green: 'bg-green-50 text-green-800 border-green-200', amber: 'bg-amber-50 text-amber-900 border-amber-200', teal: 'bg-teal-50 text-teal-900 border-teal-200' }[tone];
-  return <div role={tone === 'red' ? 'alert' : 'status'} className={`rounded-xl border px-3.5 py-2.5 text-[14px] ${t}`}>{children}</div>;
+  const t = { red: 'alert-error', green: 'alert-success', amber: 'alert-warning', teal: 'alert-info' }[tone];
+  return <div role={tone === 'red' ? 'alert' : 'status'} className={`alert alert-soft px-4 py-3 text-sm ${t}`}><span>{children}</span></div>;
 }
 
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
@@ -107,12 +119,12 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   }, [open]);
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label={title}>
-      <button type="button" aria-label="Fermer" className="absolute inset-0 bg-slate-900/45" onClick={onClose} />
-      <div className="relative w-full sm:max-w-md lg:max-w-xl max-h-[92vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl p-5 pb-8 lg:p-7 flex flex-col gap-4">
+    <div className="np-police fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label={title}>
+      <button type="button" aria-label="Fermer" className="absolute inset-0 bg-black/55" onClick={onClose} />
+      <div className="relative w-full sm:max-w-md lg:max-w-xl max-h-[92vh] overflow-y-auto bg-base-100 text-base-content rounded-t-3xl sm:rounded-box p-5 pb-8 lg:p-7 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="m-0 text-[20px] font-bold text-slate-900">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Fermer" className="w-11 h-11 -mr-2 rounded-full inline-flex items-center justify-center text-slate-500 hover:bg-slate-100">
+          <h2 className="m-0 text-xl font-bold text-base-content">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Fermer" className="w-11 h-11 -mr-2 rounded-full inline-flex items-center justify-center text-base-content/70 hover:bg-base-200">
             <Icon name="x" />
           </button>
         </div>
@@ -125,16 +137,16 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 
 export function Empty({ title, text }: { title: string; text?: string }) {
   return (
-    <div className="text-center py-10 px-4 text-slate-500">
-      <p className="m-0 font-semibold text-slate-700">{title}</p>
-      {text ? <p className="m-0 mt-1 text-[14px]">{text}</p> : null}
+    <div className="text-center py-10 px-4 text-base-content/70">
+      <p className="m-0 font-semibold text-base-content/85">{title}</p>
+      {text ? <p className="m-0 mt-1 text-sm">{text}</p> : null}
     </div>
   );
 }
 
 export function Segments<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string }[] }) {
   return (
-    <div className="flex gap-1 bg-slate-200 rounded-xl p-1" role="tablist">
+    <div className="tabs tabs-box flex-nowrap w-full bg-base-300/60" role="tablist">
       {items.map((it) => (
         <button
           key={it.id}
@@ -142,7 +154,7 @@ export function Segments<T extends string>({ value, onChange, items }: { value: 
           role="tab"
           aria-selected={value === it.id}
           onClick={() => onChange(it.id)}
-          className={`flex-1 min-h-10 rounded-lg text-[13px] font-semibold ${value === it.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+          className={`tab flex-1 h-auto min-h-10 px-2 text-sm font-semibold leading-tight ${value === it.id ? 'tab-active bg-base-content! text-base-100!' : 'text-base-content/75'}`}
         >
           {it.label}
         </button>

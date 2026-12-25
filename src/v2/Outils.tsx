@@ -120,12 +120,12 @@ export function PageOutil({ me, outil, onClose, onRefresh }: { me: PortalMe; out
   }, [outil]);
   if (!outil) return null;
   return (
-    <div className="fixed inset-0 lg:left-64 z-50 bg-[#f1f5f4] flex flex-col" role="dialog" aria-modal="true" aria-label={outil.titre}>
-      <header className="flex items-center gap-2 px-3 lg:px-8 py-2.5 lg:h-20 bg-white border-b border-slate-200">
-        <button type="button" onClick={onClose} className="w-11 h-11 rounded-xl inline-flex items-center justify-center text-slate-700 hover:bg-slate-100" aria-label="Retour">
+    <div className="fixed inset-0 lg:left-64 z-50 bg-base-200 flex flex-col" role="dialog" aria-modal="true" aria-label={outil.titre}>
+      <header className="flex items-center gap-2 px-3 lg:px-8 py-2.5 lg:h-20 bg-base-100 border-b border-base-300">
+        <button type="button" onClick={onClose} className="w-11 h-11 rounded-field inline-flex items-center justify-center text-base-content/85 hover:bg-base-200" aria-label="Retour">
           <Icon name="back" />
         </button>
-        <b className="text-[17px]">{outil.titre}</b>
+        <b className="text-lg">{outil.titre}</b>
       </header>
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-xl lg:max-w-3xl mx-auto p-3 lg:p-8 pb-10">

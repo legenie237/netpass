@@ -108,34 +108,34 @@ export function CompteGeny() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex gap-2 flex-wrap items-center">
-        <b className="text-[16px]">{d.name}</b>
+        <b className="text-base">{d.name}</b>
         <Chip tone={d.livemode ? 'green' : 'amber'}>{d.livemode ? 'Production (gk_live_)' : 'Mode test'}</Chip>
       </div>
       <div className="grid grid-cols-2 gap-2.5">
         <Card className="px-4 py-3 flex flex-col">
-          <span className="text-[12px] text-slate-500">Solde prépayé (wallet)</span>
-          <b className="text-[20px]">{fcfa(d.balances?.wallet || 0)}</b>
+          <span className="text-xs text-base-content/70">Solde prépayé (wallet)</span>
+          <b className="text-xl">{fcfa(d.balances?.wallet || 0)}</b>
         </Card>
         <Card className="px-4 py-3 flex flex-col">
-          <span className="text-[12px] text-slate-500">Gains chez Geny</span>
-          <b className="text-[20px]">{fcfa(d.balances?.earnings || 0)}</b>
+          <span className="text-xs text-base-content/70">Gains chez Geny</span>
+          <b className="text-xl">{fcfa(d.balances?.earnings || 0)}</b>
         </Card>
         <Card className="px-4 py-3 flex flex-col">
-          <span className="text-[12px] text-slate-500">Ventes Mobile Money aujourd’hui</span>
-          <b className="text-[16px]">{(d.limits?.direct_opened_today || 0).toLocaleString('fr-FR')} ventes</b>
-          <span className="text-[11px] text-slate-500">plafond {capN(d.limits?.direct_daily_cap)}</span>
+          <span className="text-xs text-base-content/70">Ventes Mobile Money aujourd’hui</span>
+          <b className="text-base">{(d.limits?.direct_opened_today || 0).toLocaleString('fr-FR')} ventes</b>
+          <span className="text-xs text-base-content/70">plafond {capN(d.limits?.direct_daily_cap)}</span>
         </Card>
         <Card className="px-4 py-3 flex flex-col">
-          <span className="text-[12px] text-slate-500">Wallet dépensé aujourd’hui</span>
-          <b className="text-[16px]">{fcfa(d.limits?.wallet_spent_today || 0)}</b>
-          <span className="text-[11px] text-slate-500">plafond {cap(d.limits?.wallet_daily_cap)}</span>
+          <span className="text-xs text-base-content/70">Wallet dépensé aujourd’hui</span>
+          <b className="text-base">{fcfa(d.limits?.wallet_spent_today || 0)}</b>
+          <span className="text-xs text-base-content/70">plafond {cap(d.limits?.wallet_daily_cap)}</span>
         </Card>
       </div>
 
       <Card className="px-4 py-3 flex flex-col gap-3">
         <div>
-          <h2 className="m-0 text-[16px] font-bold">Limites du réseau</h2>
-          <p className="m-0 mt-1 text-[12px] text-slate-500">
+          <h2 className="m-0 text-lg font-bold">Limites du réseau</h2>
+          <p className="m-0 mt-1 text-xs text-base-content/70">
             Réglez le maximum de comptes que chaque niveau peut créer. Les comptes existants sont conservés; les nouvelles créations et promotions appliquent ces plafonds tout de suite.
           </p>
         </div>
@@ -146,8 +146,8 @@ export function CompteGeny() {
             ['distributeurAdmin', 'Vos distributeurs Geny'],
             ['sousDistributeur', 'Sous-distributeurs (chez vos distributeurs)'],
           ] as const).map(([key, title]) => (
-            <div key={key} className="rounded-xl border border-slate-200 p-3 flex flex-col gap-2">
-              <b className="text-[13px]">{title}</b>
+            <div key={key} className="rounded-field border border-base-300 p-3 flex flex-col gap-2">
+              <b className="text-sm">{title}</b>
               <div className="grid grid-cols-2 gap-2">
                 <Field label={key === 'distributeurAdmin' ? 'Sous-distributeurs' : 'Distributeurs'}>
                   <input
@@ -202,7 +202,7 @@ export function CompteGeny() {
             </div>
           ))}
         </div>
-        <p className="m-0 text-[11px] text-slate-500">
+        <p className="m-0 text-xs text-base-content/70">
           0 interdit les nouvelles créations de ce type. Seuls vos distributeurs peuvent avoir des sous-distributeurs ; chez les vendeurs, un distributeur ajoute seulement des revendeurs simples.
         </p>
         <Button loading={savingNetworkLimits} onClick={enregistrerLimitesReseau}>
@@ -214,10 +214,10 @@ export function CompteGeny() {
 
       <Card className="px-4 py-3 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="m-0 text-[16px] font-bold">Webhook Geny</h2>
+          <h2 className="m-0 text-lg font-bold">Webhook Geny</h2>
           {d.webhook?.disabled_by_admin ? <Chip tone="red">Bloqué par Geny</Chip> : d.webhook?.url ? <Chip tone={d.webhook.enabled ? 'green' : 'gray'}>{d.webhook.enabled ? 'Actif' : 'Suspendu'}</Chip> : <Chip>Non configuré</Chip>}
         </div>
-        <p className="m-0 text-[13px] text-slate-600">Geny prévient votre site dès qu’un paiement réussit, pour livrer le code sans attendre.</p>
+        <p className="m-0 text-sm text-base-content/75">Geny prévient votre site dès qu’un paiement réussit, pour livrer le code sans attendre.</p>
         <Field label="Adresse">
           <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} autoCapitalize="none" />
         </Field>
@@ -252,24 +252,24 @@ export function CompteGeny() {
       </Card>
 
       <Card className="px-4 py-3">
-        <h2 className="m-0 pb-1 text-[16px] font-bold">Catalogue Geny ({d.plans.length} forfaits)</h2>
-        <p className="m-0 pb-2 text-[12px] text-slate-500">Prix Geny = ce que coûte le forfait. Prix client = plage autorisée par Geny.</p>
+        <h2 className="m-0 pb-1 text-lg font-bold">Catalogue Geny ({d.plans.length} forfaits)</h2>
+        <p className="m-0 pb-2 text-xs text-base-content/70">Prix Geny = ce que coûte le forfait. Prix client = plage autorisée par Geny.</p>
         {d.plans.map((p) => (
-          <div key={p.id} className="flex items-center justify-between gap-3 py-2.5 border-t border-slate-100 first:border-t-0">
+          <div key={p.id} className="flex items-center justify-between gap-3 py-2.5 border-t border-base-300 first:border-t-0">
             <span className="flex flex-col min-w-0">
-              <b className="text-[14px] truncate">{p.name}</b>
-              <span className="text-[12px] text-slate-500">
+              <b className="text-sm truncate">{p.name}</b>
+              <span className="text-xs text-base-content/70">
                 {p.free ? 'Gratuit' : p.customer_price ? `client ${fcfa(p.customer_price.min ?? 0)} – ${fcfa(p.customer_price.max ?? 0)}` : ''}
               </span>
             </span>
             <span className="flex flex-col items-end shrink-0">
-              <b className="text-[14px]">{fcfa(p.wholesale_price)}</b>
-              <span className="text-[11px] text-slate-500">prix Geny</span>
+              <b className="text-sm">{fcfa(p.wholesale_price)}</b>
+              <span className="text-xs text-base-content/70">prix Geny</span>
             </span>
           </div>
         ))}
       </Card>
-      <p className="m-0 text-[12px] text-slate-500 flex items-center gap-1.5">
+      <p className="m-0 text-xs text-base-content/70 flex items-center gap-1.5">
         <Icon name="check" size={14} /> Votre clé Geny reste sur le serveur : elle n’est jamais affichée ici.
       </p>
     </div>

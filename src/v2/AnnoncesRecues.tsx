@@ -37,10 +37,10 @@ export function AnnoncesRecues({ className = '' }: { className?: string }) {
         const replie = a.text.length > LONG && ouverte !== a.id;
         return (
           <Card key={a.id} className="px-4 py-3 flex flex-col gap-2">
-            <span className="text-[12px] text-slate-500">
+            <span className="text-xs text-base-content/70">
               Annonce de {a.from} · {new Date(a.created_at * 1000).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
             </span>
-            <p className={`m-0 text-[14px] leading-snug whitespace-pre-wrap break-words ${replie ? 'line-clamp-5' : ''}`}>{a.text}</p>
+            <p className={`m-0 text-sm leading-snug whitespace-pre-wrap break-words ${replie ? 'line-clamp-5' : ''}`}>{a.text}</p>
             {replie ? <Button onClick={() => setOuverte(a.id)}>Lire la suite</Button> : <Button onClick={() => lu(a.id)}>J’ai lu</Button>}
           </Card>
         );

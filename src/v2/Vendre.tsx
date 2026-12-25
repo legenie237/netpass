@@ -296,12 +296,12 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
     return (
       <div className="flex flex-col gap-4">
         <Card className="p-5 flex flex-col gap-3 items-center text-center">
-          <span className="w-14 h-14 rounded-full bg-green-100 text-green-700 inline-flex items-center justify-center">
+          <span className="w-14 h-14 rounded-full bg-success/15 text-success inline-flex items-center justify-center">
             <Icon name="check" size={30} />
           </span>
-          <h2 className="m-0 text-[20px] font-bold">{rechargeOk ? 'Code rechargé' : 'Paiement réussi'}</h2>
-          <p className="m-0 text-slate-600">{order.plan_name || plan?.name}</p>
-          <div className="w-full font-mono text-[20px] tracking-wide bg-slate-100 rounded-xl px-3 py-3 break-all select-all">{order.code || 'Votre code est dans « Mes ventes »'}</div>
+          <h2 className="m-0 text-xl font-bold">{rechargeOk ? 'Code rechargé' : 'Paiement réussi'}</h2>
+          <p className="m-0 text-base-content/75">{order.plan_name || plan?.name}</p>
+          <div className="w-full font-mono text-xl tracking-wide bg-base-200 rounded-field px-3 py-3 break-all select-all">{order.code || 'Votre code est dans « Mes ventes »'}</div>
           <div className="grid grid-cols-2 gap-2 w-full">
             <Button
               kind="secondary"
@@ -312,7 +312,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
               <Icon name="copy" size={18} />
               {copie ? 'Copié' : 'Copier'}
             </Button>
-            <a href={lienWhatsApp(texte, isReseller ? undefined : tel)} target="_blank" rel="noreferrer" className="min-h-12 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 bg-[#16a34a] text-white">
+            <a href={lienWhatsApp(texte, isReseller ? undefined : tel)} target="_blank" rel="noreferrer" className="min-h-12 rounded-field font-semibold text-base inline-flex items-center justify-center gap-2 bg-[#15803d] text-white">
               <Icon name="share" size={18} />
               WhatsApp
             </a>
@@ -331,21 +331,21 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
             <>
               <div className="flex items-center gap-3">
                 <Spinner />
-                <h2 className="m-0 text-[18px] font-bold">En attente du paiement</h2>
+                <h2 className="m-0 text-lg font-bold">En attente du paiement</h2>
               </div>
-              <p className="m-0 text-slate-600">
+              <p className="m-0 text-base-content/75">
                 Validez le paiement de <b>{fcfa(order?.customer_price ?? plan?.price_fcfa)}</b> sur le téléphone {norm9(tel) ? <b>{norm9(tel)}</b> : null} ({nomOp(op)}). Le code s’affiche ici tout seul.
               </p>
-              <p className="m-0 text-[14px] text-slate-600">
+              <p className="m-0 text-sm text-base-content/75">
                 Rien ne s’affiche sur le téléphone ? Composez <b>{codeOp(op)}</b> et validez le paiement en attente. Vérifiez aussi que le solde suffit.
               </p>
-              <p className="m-0 text-[13px] text-slate-500">Si vous quittez cette page après avoir payé, le code sera dans « Mes ventes ».</p>
+              <p className="m-0 text-sm text-base-content/70">Si vous quittez cette page après avoir payé, le code sera dans « Mes ventes ».</p>
               {order?.payment?.otp_instruction ? <Alert tone="teal">{order.payment.otp_instruction}</Alert> : null}
             </>
           ) : etape === 'otp' ? (
             <>
-              <h2 className="m-0 text-[18px] font-bold">Code de confirmation</h2>
-              <p className="m-0 text-slate-600">{order?.payment?.otp_instruction || 'Entrez le code reçu par SMS pour confirmer le paiement.'}</p>
+              <h2 className="m-0 text-lg font-bold">Code de confirmation</h2>
+              <p className="m-0 text-base-content/75">{order?.payment?.otp_instruction || 'Entrez le code reçu par SMS pour confirmer le paiement.'}</p>
               <input className={inputCls} inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value)} aria-label="Code de confirmation" />
               <Button onClick={envoyerOtp} loading={busy} disabled={!otp.trim()}>
                 Confirmer
@@ -353,9 +353,9 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
             </>
           ) : (
             <>
-              <h2 className="m-0 text-[18px] font-bold text-red-700">Paiement non abouti</h2>
-              <p className="m-0 text-slate-600">{order?.failure?.message || err || 'Le paiement a été refusé ou n’a pas été validé à temps.'}</p>
-              <ul className="m-0 pl-5 text-[14px] text-slate-600 flex flex-col gap-1">
+              <h2 className="m-0 text-lg font-bold text-error">Paiement non abouti</h2>
+              <p className="m-0 text-base-content/75">{order?.failure?.message || err || 'Le paiement a été refusé ou n’a pas été validé à temps.'}</p>
+              <ul className="m-0 pl-5 text-sm text-base-content/75 flex flex-col gap-1">
                 <li>
                   Vérifiez que le solde {nomOp(op)} couvre <b>{fcfa(order?.customer_price ?? plan?.price_fcfa)}</b> et les frais.
                 </li>
@@ -390,7 +390,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
       />
       {mode === 'recharge' ? (
         <section className="flex flex-col gap-2.5">
-          <h2 className="m-0 text-[15px] font-semibold text-slate-700">Code du client</h2>
+          <h2 className="m-0 text-lg font-bold">Code du client</h2>
           <form onSubmit={verifierCode} className="flex gap-2">
             <input className={`${inputCls} font-mono`} placeholder="GENY-XXXX-XXXX" value={code} onChange={(e) => { setCode(e.target.value); setLookup(null); }} autoCapitalize="characters" aria-label="Code à vérifier ou recharger" />
             <Button type="submit" loading={cherche} className="shrink-0 px-4">
@@ -398,7 +398,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
             </Button>
           </form>
           {lookup?.balance ? (
-            <Card className="p-3.5 grid grid-cols-2 gap-2 text-[14px]">
+            <Card className="p-3.5 grid grid-cols-2 gap-2 text-sm">
               <Info t="Forfait" v={lookup.balance.plan_name || '—'} />
               <Info t="État" v={ETATS[lookup.balance.status || ''] || lookup.balance.status || '—'} />
               <Info t="Reste" v={lookup.balance.remaining_bytes === undefined ? '—' : octets(lookup.balance.remaining_bytes)} />
@@ -412,11 +412,11 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
       {mode === 'recharge' && !(lookup && visibles.length) ? (
         err ? <Alert>{err}</Alert> : null
       ) : (
-      <>
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-8 lg:items-start">
       <section className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between">
-          <h2 className="m-0 text-[15px] font-semibold text-slate-700">{mode === 'recharge' ? '1. Choisissez la recharge' : replie ? '1. Forfait choisi' : '1. Choisissez le forfait'}</h2>
-          <button type="button" onClick={() => charger(true)} className="min-h-10 px-2 text-[13px] font-semibold text-[#0f766e] inline-flex items-center gap-1">
+          <h2 className="m-0 text-lg font-bold">{mode === 'recharge' ? '1. Choisissez la recharge' : replie ? '1. Forfait choisi' : '1. Choisissez le forfait'}</h2>
+          <button type="button" onClick={() => charger(true)} className="min-h-10 px-2 text-sm font-semibold text-primary inline-flex items-center gap-1">
             <Icon name="refresh" size={16} /> Actualiser
           </button>
         </div>
@@ -425,46 +425,54 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
             <Spinner />
           </div>
         ) : replie && plan && mode === 'nouveau' ? (
-          <div className="flex items-center justify-between gap-3 px-4 py-3.5 min-h-16 rounded-2xl bg-white border-2 border-[#0f766e]">
+          <div className="flex items-center justify-between gap-3 px-4 py-3.5 min-h-16 rounded-box bg-base-100 border-2 border-primary">
             <span className="flex flex-col gap-0.5 min-w-0">
-              <b className="text-[16px] text-slate-900">{plan.name}</b>
-              <span className="text-[13px] text-slate-600">
-                {octets(plan.quota_bytes)} · {duree(plan.duration_value, plan.duration_unit)} · <b className="text-[#0f766e]">{fcfa(plan.price_fcfa)}</b>
+              <b className="text-base text-base-content">{plan.name}</b>
+              <span className="text-sm text-base-content/75">
+                {octets(plan.quota_bytes)} · {duree(plan.duration_value, plan.duration_unit)} · <b className="text-primary">{fcfa(plan.price_fcfa)}</b>
               </span>
             </span>
-            <button type="button" onClick={() => setReplie(false)} className="min-h-10 px-3 rounded-xl border border-slate-300 text-[13px] font-semibold text-slate-700 shrink-0">
+            <button type="button" onClick={() => setReplie(false)} className="min-h-10 px-3 rounded-field border border-base-content/20 text-sm font-semibold text-base-content/85 shrink-0">
               Changer
             </button>
           </div>
         ) : plans.length === 0 ? (
           <Alert tone="amber">{err || 'Aucun forfait disponible pour le moment.'}</Alert>
         ) : (
-          visibles.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => setPlanId(p.id)}
-              aria-pressed={p.id === planId}
-              className={`text-left flex items-center justify-between gap-3 px-4 py-3.5 min-h-16 rounded-2xl bg-white ${p.id === planId ? 'border-2 border-[#0f766e]' : 'border border-slate-200'}`}
-            >
-              <span className="flex flex-col gap-0.5">
-                <b className="text-[16px] text-slate-900">{p.name}</b>
-                <span className="text-[13px] text-slate-600">
-                  {octets(p.quota_bytes)} · {duree(p.duration_value, p.duration_unit)}
-                  {p.device_limit ? ` · ${p.device_limit} appareils` : ''}
+          <div className="grid grid-cols-2 xl:grid-cols-3 gap-2.5">
+            {visibles.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPlanId(p.id)}
+                aria-pressed={p.id === planId}
+                className={`np-tuile relative text-left flex flex-col justify-between gap-1.5 px-3.5 py-3 min-h-24 rounded-box border transition-colors ${p.id === planId ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-base-300 bg-base-100'}`}
+              >
+                <span className="flex flex-col gap-0.5">
+                  <b className={`text-base leading-tight text-base-content ${p.id === planId ? 'pr-6' : ''}`}>{p.name}</b>
+                  <span className="text-xs text-base-content/75">
+                    {octets(p.quota_bytes)} · {duree(p.duration_value, p.duration_unit)}
+                    {p.device_limit ? <span className="block">{`${p.device_limit} appareil${p.device_limit > 1 ? 's' : ''}`}</span> : null}
+                  </span>
+                  {mode === 'recharge' && EFFETS[effets.get(p.id) || ''] ? <span className="text-xs text-primary font-semibold">{EFFETS[effets.get(p.id) || '']}</span> : null}
                 </span>
-                {mode === 'recharge' && EFFETS[effets.get(p.id) || ''] ? <span className="text-[12px] text-[#0f766e] font-semibold">{EFFETS[effets.get(p.id) || '']}</span> : null}
-              </span>
-              <b className="text-[17px] text-[#0f766e] whitespace-nowrap">{p.free || p.price_fcfa === 0 ? 'Gratuit' : fcfa(p.price_fcfa)}</b>
-            </button>
-          ))
+                <b className="np-chiffres text-xl leading-none text-primary whitespace-nowrap">{p.free || p.price_fcfa === 0 ? 'Gratuit' : fcfa(p.price_fcfa)}</b>
+                {p.id === planId ? (
+                  <span className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-primary text-primary-content inline-flex items-center justify-center" aria-hidden="true">
+                    <Icon name="check" size={13} />
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
         )}
       </section>
 
+      <div className="flex flex-col gap-5 lg:sticky lg:top-24 lg:bg-base-100 lg:border lg:border-base-300 lg:rounded-box lg:p-6">
       {!gratuit ? (
         <>
           <section className="flex flex-col gap-2.5">
-            <h2 className="m-0 text-[15px] font-semibold text-slate-700">2. Payer avec</h2>
+            <h2 className="m-0 text-lg font-bold">2. Payer avec</h2>
             <div className="grid grid-cols-2 gap-2.5">
               {(['mtn', 'orange'] as const).map((id) => {
                 const dispo = !isReseller || Boolean(locked?.[id]);
@@ -475,8 +483,9 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
                     disabled={!dispo}
                     onClick={() => setOp(id)}
                     aria-pressed={op === id}
-                    className={`min-h-13 py-3 rounded-xl font-semibold text-[15px] bg-white disabled:opacity-40 ${op === id ? 'border-2 border-[#0f766e] bg-teal-50' : 'border border-slate-300'}`}
+                    className={`min-h-13 py-3 px-2 rounded-field font-semibold text-base inline-flex items-center justify-center gap-2 border disabled:opacity-40 ${op === id ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-base-content/20 bg-base-100'}`}
                   >
+                    <span className={`w-3 h-3 rounded-full shrink-0 ${id === 'mtn' ? 'bg-[#ffcb05]' : 'bg-[#ff7900]'}`} aria-hidden="true" />
                     {id === 'mtn' ? 'MTN MoMo' : 'Orange Money'}
                   </button>
                 );
@@ -485,16 +494,16 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
           </section>
           <section className="flex flex-col gap-2.5">
             {isReseller ? (
-              <p className="m-0 text-[14px] text-slate-600">
-                Paiement depuis votre numéro {op === 'orange' ? 'Orange' : 'MTN'} : <b className="text-slate-900">{tel || '—'}</b>
+              <p className="m-0 text-sm text-base-content/75">
+                Paiement depuis votre numéro {op === 'orange' ? 'Orange' : 'MTN'} : <b className="text-base-content">{tel || '—'}</b>
               </p>
             ) : (
-              <Field label="3. Numéro qui paie">
+              <Field grand label="3. Numéro qui paie">
                 <input className={inputCls} type="tel" inputMode="numeric" autoComplete="tel" placeholder="6XX XX XX XX" value={tel} onChange={(e) => setTel(e.target.value)} />
                 {recents.length ? (
                   <span className="flex flex-wrap gap-1.5 pt-2" aria-label="Derniers numéros">
                     {recents.map((n) => (
-                      <button key={n} type="button" onClick={() => setTel(n)} aria-pressed={norm9(tel) === n} className={`h-9 px-3 rounded-full text-[13px] font-semibold ${norm9(tel) === n ? 'bg-[#0f766e] text-white' : 'bg-white border border-slate-300 text-slate-700'}`}>
+                      <button key={n} type="button" onClick={() => setTel(n)} aria-pressed={norm9(tel) === n} className={`h-9 px-3 rounded-full text-sm font-semibold ${norm9(tel) === n ? 'bg-primary text-primary-content' : 'bg-base-100 border border-base-content/20 text-base-content/85'}`}>
                         {joliNumero(n)}
                       </button>
                     ))}
@@ -506,13 +515,15 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
         </>
       ) : null}
 
-      {err ? <Alert>{err}</Alert> : null}
-      <div className="sticky bottom-[76px] lg:bottom-4 z-10 bg-[#f1f5f4] pt-1 pb-2">
-        <Button className="w-full min-h-14 text-[17px]" onClick={payer} loading={busy} disabled={!plan}>
+      <div className="sticky bottom-16 lg:static z-10 -mx-4 px-4 pt-6 pb-3 bg-gradient-to-t from-base-200 from-70% to-transparent lg:m-0 lg:p-0 lg:bg-none">
+        {/* Le message reste collé au bouton : il ne peut plus passer dessous sans être vu */}
+        {err ? <div className="mb-3 rounded-box bg-base-100"><Alert>{err}</Alert></div> : null}
+        <Button className="w-full min-h-14 text-lg" onClick={payer} loading={busy} disabled={!plan}>
           {plan ? (gratuit ? 'Obtenir le code' : `${mode === 'recharge' ? 'Recharger pour' : 'Payer'} ${fcfa(plan.price_fcfa)}`) : 'Choisissez un forfait'}
         </Button>
       </div>
-      </>
+      </div>
+      </div>
       )}
     </div>
   );
@@ -520,9 +531,9 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
 
 function Info({ t, v }: { t: string; v: string }) {
   return (
-    <div className="bg-slate-100 rounded-xl px-3 py-2 flex flex-col">
-      <span className="text-[11px] text-slate-500">{t}</span>
-      <b className="text-[14px] break-words">{v}</b>
+    <div className="bg-base-200 rounded-field px-3 py-2 flex flex-col">
+      <span className="text-xs text-base-content/70">{t}</span>
+      <b className="text-sm break-words">{v}</b>
     </div>
   );
 }
@@ -547,8 +558,8 @@ function NumerosPaiement({ onSaved }: { onSaved: () => void }) {
   }
   return (
     <Card className="p-5 flex flex-col gap-4">
-      <h2 className="m-0 text-[19px] font-bold">Vos numéros de paiement</h2>
-      <p className="m-0 text-slate-600 text-[14px]">Vous paierez les forfaits avec ces numéros. Vous pourrez les changer plus tard dans Compte, avec votre mot de passe.</p>
+      <h2 className="m-0 text-lg font-bold">Vos numéros de paiement</h2>
+      <p className="m-0 text-base-content/75 text-sm">Vous paierez les forfaits avec ces numéros. Vous pourrez les changer plus tard dans Compte, avec votre mot de passe.</p>
       <Field label="Numéro MTN MoMo">
         <input className={inputCls} type="tel" inputMode="numeric" value={mtn} onChange={(e) => setMtn(e.target.value)} placeholder="6XX XX XX XX" />
       </Field>

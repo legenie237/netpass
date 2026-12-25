@@ -36,26 +36,26 @@ export function Guide({ me, onFini }: { me: PortalMe; onFini: () => void }) {
   const dernier = i === pages.length - 1;
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="Guide de la nouvelle version">
-      <div className="np-guide w-full max-w-md bg-white rounded-3xl p-6 flex flex-col gap-4">
+      <div className="np-guide w-full max-w-md bg-base-100 rounded-box p-6 flex flex-col gap-4">
         <div className="flex items-center justify-between">
-          <span className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-400 to-[#0f766e] text-white inline-flex items-center justify-center">
+          <span className="w-14 h-14 rounded-box bg-gradient-to-br from-teal-400 to-[#0f766e] text-white inline-flex items-center justify-center">
             <Icon name={p.icon} size={28} />
           </span>
-          <button type="button" onClick={fini} className="min-h-10 px-3 text-[14px] font-semibold text-slate-500">
+          <button type="button" onClick={fini} className="min-h-10 px-3 text-sm font-semibold text-base-content/70">
             Passer
           </button>
         </div>
         <div className="flex flex-col gap-2 min-h-[120px]">
-          <h2 className="m-0 text-[22px] font-bold leading-tight text-slate-900">{p.titre}</h2>
-          <p className="m-0 text-[15px] text-slate-600 leading-relaxed">{p.texte}</p>
+          <h2 className="m-0 text-2xl font-bold leading-tight text-base-content">{p.titre}</h2>
+          <p className="m-0 text-base text-base-content/75 leading-relaxed">{p.texte}</p>
         </div>
         <div className="flex items-center justify-between gap-3">
           <span className="flex gap-1.5" aria-label={`Étape ${i + 1} sur ${pages.length}`}>
             {pages.map((_, k) => (
-              <span key={k} className={`h-2 rounded-full transition-all ${k === i ? 'w-6 bg-[#0f766e]' : 'w-2 bg-slate-300'}`} />
+              <span key={k} className={`h-2 rounded-full transition-all ${k === i ? 'w-6 bg-primary' : 'w-2 bg-base-300'}`} />
             ))}
           </span>
-          <button type="button" onClick={() => (dernier ? fini() : setI(i + 1))} className="min-h-12 px-6 rounded-xl bg-[#0f766e] text-white font-semibold text-[15px]">
+          <button type="button" onClick={() => (dernier ? fini() : setI(i + 1))} className="min-h-12 px-6 rounded-field bg-primary text-primary-content font-semibold text-base">
             {dernier ? 'C’est parti' : 'Suivant'}
           </button>
         </div>

@@ -44,7 +44,7 @@ export function Vendeurs() {
     .sort((a, b) => Number(b.enabled) - Number(a.enabled) || b.totals.revenue_fcfa - a.totals.revenue_fcfa);
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-[13px] text-slate-600">Chaque vendeur vend avec sa propre clé Geny. Vous voyez seulement ses totaux.</p>
+      <p className="m-0 text-sm text-base-content/75">Chaque vendeur vend avec sa propre clé Geny. Vous voyez seulement ses totaux.</p>
       {(liste?.length || 0) > 6 ? <input className={inputCls} type="search" placeholder="Chercher un vendeur" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Chercher un vendeur" /> : null}
       {err ? <Alert>{err}</Alert> : null}
       {liste === null ? (
@@ -58,26 +58,26 @@ export function Vendeurs() {
       ) : (
         <div className="flex flex-col gap-2">
           {montres.map((v) => (
-            <button key={v.login} type="button" onClick={() => setChoisi(v)} className="text-left bg-white rounded-2xl border border-slate-200 px-3.5 py-3 flex items-center justify-between gap-3 min-h-16">
+            <button key={v.login} type="button" onClick={() => setChoisi(v)} className="text-left bg-base-100 rounded-box border border-base-300 px-3.5 py-3 flex items-center justify-between gap-3 min-h-16">
               <span className="flex items-center gap-3 min-w-0">
-                <span className={`w-10 h-10 shrink-0 rounded-full inline-flex items-center justify-center font-bold ${v.enabled ? 'bg-teal-100 text-teal-800' : 'bg-red-100 text-red-700'}`}>{(v.name || v.login).slice(0, 1).toUpperCase()}</span>
+                <span className={`w-10 h-10 shrink-0 rounded-full inline-flex items-center justify-center font-bold ${v.enabled ? 'bg-primary/15 text-primary' : 'bg-error/15 text-error'}`}>{(v.name || v.login).slice(0, 1).toUpperCase()}</span>
                 <span className="flex flex-col min-w-0">
-                  <b className="text-[15px] truncate">{v.name}</b>
-                  <span className="text-[12px] text-slate-500 truncate">
+                  <b className="text-base truncate">{v.name}</b>
+                  <span className="text-xs text-base-content/70 truncate">
                     {v.totals.succeeded_orders} ventes{!v.enabled ? ' · suspendu' : !v.api_key_configured ? ' · sans clé' : ''}
                   </span>
                 </span>
               </span>
               <span className="flex flex-col items-end shrink-0">
-                <b className="text-[14px]">{fcfa(v.totals.revenue_fcfa)}</b>
-                <span className="text-[11px] text-slate-500">encaissé</span>
+                <b className="text-sm">{fcfa(v.totals.revenue_fcfa)}</b>
+                <span className="text-xs text-base-content/70">encaissé</span>
               </span>
             </button>
           ))}
         </div>
       )}
       <div className="sticky bottom-[76px] lg:bottom-4 z-10 pt-1 pb-2">
-        <Button className="w-full min-h-14 text-[16px] shadow-lg" onClick={() => setAjout(true)}>
+        <Button className="w-full min-h-14 text-base shadow-lg" onClick={() => setAjout(true)}>
           <Icon name="plus" /> Ajouter un vendeur
         </Button>
       </div>
@@ -135,13 +135,13 @@ function AjouterVendeur({ open, onClose, onCree }: { open: boolean; onClose: () 
       {cree ? (
         <>
           <Alert tone="green">Le compte de {cree.name} est prêt. Envoyez-lui ses accès (le mot de passe ne sera plus affiché).</Alert>
-          <pre className="m-0 bg-slate-100 rounded-xl p-3 text-[13px] leading-relaxed whitespace-pre-wrap font-sans">{texte}</pre>
+          <pre className="m-0 bg-base-200 rounded-field p-3 text-sm leading-relaxed whitespace-pre-wrap font-sans">{texte}</pre>
           <div className="grid grid-cols-2 gap-2">
             <Button kind="secondary" onClick={async () => setCopie(await copier(texte))}>
               <Icon name={copie ? 'check' : 'copy'} size={18} />
               {copie ? 'Copié' : 'Copier'}
             </Button>
-            <a href={lienWhatsApp(texte, cree.phone)} target="_blank" rel="noreferrer" className="min-h-12 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 bg-[#16a34a] text-white">
+            <a href={lienWhatsApp(texte, cree.phone)} target="_blank" rel="noreferrer" className="min-h-12 rounded-field font-semibold text-base inline-flex items-center justify-center gap-2 bg-[#15803d] text-white">
               <Icon name="share" size={18} /> WhatsApp
             </a>
           </div>
@@ -216,31 +216,31 @@ function FicheVendeur({ v, onClose, onChange }: { v: Vendeur | null; onClose: ()
         <Chip tone={v.api_key_configured ? (v.api_key_mode === 'test' ? 'amber' : 'teal') : 'gray'}>
           {v.api_key_configured ? (v.api_key_mode === 'test' ? 'Clé de test' : 'Clé Geny OK') : 'Sans clé Geny'}
         </Chip>
-        <span className="text-[13px] text-slate-500 font-mono">{v.login}</span>
+        <span className="text-sm text-base-content/70 font-mono">{v.login}</span>
       </div>
-      <dl className="grid grid-cols-2 gap-3 text-[14px] m-0">
+      <dl className="grid grid-cols-2 gap-3 text-sm m-0">
         <div>
-          <dt className="text-[12px] text-slate-500">Ventes réussies</dt>
+          <dt className="text-xs text-base-content/70">Ventes réussies</dt>
           <dd className="m-0 font-semibold">{v.totals.succeeded_orders}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-slate-500">Encaissé</dt>
+          <dt className="text-xs text-base-content/70">Encaissé</dt>
           <dd className="m-0 font-semibold">{fcfa(v.totals.revenue_fcfa)}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-slate-500">Aujourd’hui</dt>
+          <dt className="text-xs text-base-content/70">Aujourd’hui</dt>
           <dd className="m-0 font-semibold">{fcfa(v.totals.today_revenue)}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-slate-500">Téléphone</dt>
+          <dt className="text-xs text-base-content/70">Téléphone</dt>
           <dd className="m-0 font-semibold">{infos.phone || '—'}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-slate-500">Dernière connexion</dt>
+          <dt className="text-xs text-base-content/70">Dernière connexion</dt>
           <dd className="m-0 font-semibold">{v.last_login_at ? heure(v.last_login_at) : 'jamais'}</dd>
         </div>
         <div>
-          <dt className="text-[12px] text-slate-500">Appareils connectés</dt>
+          <dt className="text-xs text-base-content/70">Appareils connectés</dt>
           <dd className="m-0 font-semibold">{v.active_sessions}</dd>
         </div>
       </dl>
@@ -275,8 +275,8 @@ function FicheVendeur({ v, onClose, onChange }: { v: Vendeur | null; onClose: ()
             Suspendre ce vendeur
           </Button>
         ) : v.enabled ? (
-          <div className="flex flex-col gap-2 rounded-2xl border border-red-200 bg-red-50 p-3">
-            <p className="m-0 text-[14px] text-red-800">Ses revendeurs et distributeurs ne pourront plus vendre tant qu’il est suspendu. On peut le réactiver ensuite.</p>
+          <div className="flex flex-col gap-2 rounded-box border border-error/35 bg-error/10 p-3">
+            <p className="m-0 text-sm text-error">Ses revendeurs et distributeurs ne pourront plus vendre tant qu’il est suspendu. On peut le réactiver ensuite.</p>
             <div className="grid grid-cols-2 gap-2">
               <Button kind="secondary" onClick={() => setConfirme(false)}>
                 Annuler
@@ -310,13 +310,13 @@ function PartagerInfosTexte({ texte, phone, titre }: { texte: string; phone: str
   return (
     <div className="flex flex-col gap-2">
       <Alert tone="green">{titre}</Alert>
-      <pre className="m-0 bg-slate-100 rounded-xl p-3 text-[13px] leading-relaxed whitespace-pre-wrap font-sans">{texte}</pre>
+      <pre className="m-0 bg-base-200 rounded-field p-3 text-sm leading-relaxed whitespace-pre-wrap font-sans">{texte}</pre>
       <div className="grid grid-cols-2 gap-2">
         <Button kind="secondary" onClick={async () => setCopie(await copier(texte))}>
           <Icon name={copie ? 'check' : 'copy'} size={18} />
           {copie ? 'Copié' : 'Copier'}
         </Button>
-        <a href={lienWhatsApp(texte, phone)} target="_blank" rel="noreferrer" className="min-h-12 rounded-xl font-semibold text-[15px] inline-flex items-center justify-center gap-2 bg-[#16a34a] text-white">
+        <a href={lienWhatsApp(texte, phone)} target="_blank" rel="noreferrer" className="min-h-12 rounded-field font-semibold text-base inline-flex items-center justify-center gap-2 bg-[#15803d] text-white">
           <Icon name="share" size={18} /> WhatsApp
         </a>
       </div>

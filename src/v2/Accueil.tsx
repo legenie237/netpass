@@ -37,59 +37,47 @@ export function Accueil({ me, go }: { me: PortalMe; go: (tab: string) => void })
   const gere = me.role === 'admin' || me.role === 'vendor' || Boolean(me.promoted);
   const simple = me.role === 'reseller' && !me.promoted;
   return (
-    <div className="flex flex-col gap-4">
-      <div className="np-banniere rounded-3xl bg-gradient-to-br from-[#14b8a6] via-[#0f766e] to-[#134e4a] text-white px-5 pt-4 pb-4 flex flex-col gap-2 shadow-lg shadow-teal-900/20">
-        <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Période">
-          {(['today', 'd7', 'd30'] as Periode[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={p === id}
-              onClick={() => setP(id)}
-              className={`h-8 px-3 rounded-full whitespace-nowrap text-[12px] font-semibold ${p === id ? 'bg-white text-[#0f766e]' : 'bg-white/15 text-teal-50'}`}
-            >
-              {{ today: 'Aujourd’hui', d7: '7 jours', d30: '30 jours' }[id]}
-            </button>
-          ))}
-        </div>
-        {per ? (
-          <>
-            <span className="text-[13px] text-teal-50/90 pt-1">{simple ? (gere ? 'Montant vendu · tout mon réseau' : 'Montant vendu') : gere ? 'Mes gains · tout mon réseau' : 'Mes gains'}</span>
-            <b className="text-[34px] leading-none tracking-tight">{fcfa(simple ? per.revenue : per.gain)}</b>
-            {evol !== null ? (
-              <span className="text-[12px] text-teal-50/90">
-                {evol >= 0 ? '▲' : '▼'} {evol >= 0 ? '+' : ''}
-                {evol} % par rapport {p === 'today' ? 'à hier' : p === 'd7' ? 'aux 7 jours d’avant' : 'aux 30 jours d’avant'}
-              </span>
-            ) : null}
-            <Barres valeurs={barres} />
-          </>
-        ) : (
-          <div className="py-6">
-            <Spinner />
-          </div>
-        )}
-      </div>
-      {per ? (
-        <div className="grid grid-cols-2 gap-2.5">
-          <Chiffre titre={`Ventes · ${titre.toLowerCase()}`} valeur={String(per.sales)} sous={per.pending || per.failed ? `${per.pending ? `${per.pending} en cours` : ''}${per.pending && per.failed ? ' · ' : ''}${per.failed ? `${per.failed} échouées` : ''}` : 'aucune échouée'} />
-          {simple ? (
-            <Chiffre titre="Encaissé" valeur={fcfa(per.revenue)} sous={gere ? 'par tout mon réseau' : 'payé par mes clients'} />
+    <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:gap-6 lg:items-start">
+      <div className="contents lg:flex lg:flex-col lg:gap-6">
+      <section className="np-billet order-1" aria-label={titre}>
+        <div className="np-billet-haut px-5 pt-4 pb-5 flex flex-col gap-1">
+          <ChoixPeriode p={p} onChange={setP} />
+          {per ? (
+            <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between lg:gap-10">
+              <div className="flex flex-col gap-1.5 shrink-0">
+                <span className="text-sm text-white/85 pt-3">{simple ? (gere ? 'Montant vendu · tout mon réseau' : 'Montant vendu') : gere ? 'Mes gains · tout mon réseau' : 'Mes gains'}</span>
+                <b className="np-chiffres text-[2.75rem] leading-none tracking-tight font-extrabold">{fcfa(simple ? per.revenue : per.gain)}</b>
+                {evol !== null ? (
+                  <span className="text-xs text-white/85">
+                    {evol >= 0 ? '▲' : '▼'} {evol >= 0 ? '+' : ''}
+                    {evol} % par rapport {p === 'today' ? 'à hier' : p === 'd7' ? 'aux 7 jours d’avant' : 'aux 30 jours d’avant'}
+                  </span>
+                ) : null}
+              </div>
+              <Barres valeurs={barres} />
+            </div>
           ) : (
-            <Chiffre titre="Encaissé" valeur={fcfa(per.revenue)} sous={gere ? 'par tout mon réseau' : 'payé par les clients'} />
+            <div className="py-6">
+              <span className="loading loading-spinner loading-lg" aria-label="Chargement" />
+            </div>
           )}
         </div>
-      ) : null}
+        {per ? (
+          <div className="np-billet-bas px-5 pt-4 pb-4 grid grid-cols-2 gap-4">
+            <Chiffre titre={`Ventes · ${titre.toLowerCase()}`} valeur={String(per.sales)} sous={per.pending || per.failed ? `${per.pending ? `${per.pending} en cours` : ''}${per.pending && per.failed ? ' · ' : ''}${per.failed ? `${per.failed} échouées` : ''}` : 'aucune échouée'} />
+            <Chiffre titre="Encaissé" valeur={fcfa(per.revenue)} sous={gere ? 'par tout mon réseau' : simple ? 'payé par mes clients' : 'payé par les clients'} />
+          </div>
+        ) : null}
+      </section>
       {err ? <Alert>{err}</Alert> : null}
-      <Comptoir go={go} max={gere ? 3 : 5} />
-      {gere ? <RechercheReseau go={go} texte="Chercher un revendeur" /> : null}
-      {me.role === 'vendor' || me.promoted || me.retirable ? <MonArgentResume role={me.role === 'vendor' ? 'vendeur' : 'distributeur'} go={go} /> : null}
-      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start">
+      <div className="order-2">
+        <Comptoir go={go} max={gere ? 3 : 5} />
+      </div>
+      <div className="order-5">
       <Card className="px-4 py-3">
         <div className="flex items-center justify-between pb-1">
-          <h2 className="m-0 text-[16px] font-bold">Dernières ventes</h2>
-          <button type="button" onClick={() => go('ventes')} className="min-h-10 text-[13px] font-semibold text-[#0f766e]">
+          <h2 className="m-0 text-lg font-bold">Dernières ventes</h2>
+          <button type="button" onClick={() => go('ventes')} className="min-h-10 text-sm font-semibold text-primary">
             Tout voir
           </button>
         </div>
@@ -98,16 +86,22 @@ export function Accueil({ me, go }: { me: PortalMe; go: (tab: string) => void })
             <Spinner />
           </div>
         ) : ventes.length === 0 ? (
-          <p className="text-[14px] text-slate-500 py-3 m-0">Pas encore de vente.</p>
+          <p className="text-sm text-base-content/70 py-3 m-0">Pas encore de vente.</p>
         ) : (
           ventes.map((v) => <LigneVente key={v.order_ref} v={v} showGain={!simple} onClick={() => setDetail(v)} />)
         )}
       </Card>
+      </div>
+      </div>
+      <div className="contents lg:flex lg:flex-col lg:gap-6">
+        {gere ? <div className="order-3"><RechercheReseau go={go} texte="Chercher un revendeur" /></div> : null}
+        {me.role === 'vendor' || me.promoted || me.retirable ? <div className="order-4"><MonArgentResume role={me.role === 'vendor' ? 'vendeur' : 'distributeur'} go={go} /></div> : null}
+        <div className="order-6 empty:hidden">
       {gere && dash?.resellers?.length ? (
         <Card className="px-4 py-3">
           <div className="flex items-center justify-between gap-2 pb-1">
-            <h2 className="m-0 text-[16px] font-bold">Qui vend le plus (30 jours)</h2>
-            <button type="button" onClick={() => setClassement(true)} className="text-[13px] font-semibold text-[#0f766e] min-h-9">
+            <h2 className="m-0 text-lg font-bold">Qui vend le plus (30 jours)</h2>
+            <button type="button" onClick={() => setClassement(true)} className="text-sm font-semibold text-primary min-h-9">
               Classement
             </button>
           </div>
@@ -115,8 +109,29 @@ export function Accueil({ me, go }: { me: PortalMe; go: (tab: string) => void })
           <Podium liste={dash.resellers.slice(0, 5)} montant={simple} />
         </Card>
       ) : null}
+        </div>
       </div>
       <DetailVente v={detail} onClose={() => setDetail(null)} showGain={!simple} />
+    </div>
+  );
+}
+
+/** Aujourd'hui / 7 jours / 30 jours, sur le ticket (vendeurs et admin) */
+export function ChoixPeriode({ p, onChange }: { p: Periode; onChange: (p: Periode) => void }) {
+  return (
+    <div className="flex items-center gap-1 -ml-1.5" role="radiogroup" aria-label="Période">
+      {(['today', 'd7', 'd30'] as Periode[]).map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={p === id}
+          onClick={() => onChange(id)}
+          className={`h-9 px-3.5 rounded-full whitespace-nowrap text-sm font-semibold ${p === id ? 'bg-[#fff] text-[#0b5751]' : 'text-white/85 hover:bg-white/10'}`}
+        >
+          {{ today: 'Aujourd’hui', d7: '7 jours', d30: '30 jours' }[id]}
+        </button>
+      ))}
     </div>
   );
 }
@@ -125,11 +140,11 @@ function Barres({ valeurs }: { valeurs: number[] }) {
   const max = Math.max(1, ...valeurs);
   if (!valeurs.length) return null;
   return (
-    <div className="flex items-end gap-[3px] h-14 pt-2" aria-hidden="true">
+    <div className={`flex items-end h-16 lg:h-24 mt-4 lg:mt-0 lg:flex-1 lg:max-w-md ${valeurs.length > 7 ? 'gap-[3px]' : 'gap-2'}`} aria-hidden="true">
       {valeurs.map((v, i) => (
         <span
           key={i}
-          className={`np-barre flex-1 rounded-[4px] ${i === valeurs.length - 1 ? 'bg-white' : 'bg-white/40'}`}
+          className={`np-barre flex-1 rounded-t-[5px] rounded-b-[2px] ${i === valeurs.length - 1 ? 'bg-[#5eead4]' : 'bg-white/25'}`}
           style={{ height: `${Math.max(6, (v / max) * 100)}%`, animationDelay: `${i * 25}ms` }}
         />
       ))}
@@ -137,12 +152,12 @@ function Barres({ valeurs }: { valeurs: number[] }) {
   );
 }
 
-function Chiffre({ titre, valeur, sous }: { titre: string; valeur: string; sous: string }) {
+export function Chiffre({ titre, valeur, sous }: { titre: string; valeur: string; sous?: string }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl px-3.5 py-3 flex flex-col">
-      <span className="text-[12px] text-slate-500">{titre}</span>
-      <b className="text-[22px] leading-tight text-slate-900">{valeur}</b>
-      <span className="text-[11px] text-slate-500 truncate">{sous}</span>
+    <div className="flex flex-col min-w-0">
+      <span className="text-xs text-white/85">{titre}</span>
+      <b className="np-chiffres text-2xl leading-tight">{valeur}</b>
+      {sous ? <span className="text-xs text-white/85 truncate">{sous}</span> : null}
     </div>
   );
 }
@@ -152,19 +167,19 @@ function Podium({ liste, montant }: { liste: any[]; montant?: boolean }) {
   return (
     <div className="flex flex-col">
       {liste.map((r, i) => (
-        <div key={r.login} className="flex items-center justify-between gap-3 py-2.5 border-t border-slate-100 first:border-t-0">
+        <div key={r.login} className="flex items-center justify-between gap-3 py-2.5 border-t border-base-300 first:border-t-0">
           <span className="flex items-center gap-2.5 min-w-0">
             {i < 3 ? (
-              <span className="w-8 h-8 text-[20px] inline-flex items-center justify-center" aria-label={`${i + 1}e`}>
+              <span className="w-8 h-8 text-xl inline-flex items-center justify-center" aria-label={`${i + 1}e`}>
                 {MEDAILLES[i]}
               </span>
             ) : (
-              <span className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 text-[13px] font-bold inline-flex items-center justify-center">{i + 1}</span>
+              <span className="w-8 h-8 rounded-full bg-base-200 text-base-content/85 text-sm font-bold inline-flex items-center justify-center">{i + 1}</span>
             )}
-            <span className="truncate text-[14px] font-semibold">{r.me ? 'Moi' : r.name}</span>
+            <span className="truncate text-sm font-semibold">{r.me ? 'Moi' : r.name}</span>
           </span>
-          <span className="text-[13px] text-slate-600 whitespace-nowrap">
-            {r.sales} vente{r.sales > 1 ? 's' : ''} · <b className="text-[#0f766e]">{fcfa(montant ? r.revenue : r.gain)}</b>
+          <span className="text-sm text-base-content/75 whitespace-nowrap">
+            {r.sales} vente{r.sales > 1 ? 's' : ''} · <b className="text-primary">{fcfa(montant ? r.revenue : r.gain)}</b>
           </span>
         </div>
       ))}

@@ -1,4 +1,85 @@
 @import "tailwindcss";
+/* daisyUI : deux thèmes Netpass. Les modules de base sont exclus pour ne pas toucher la page client publique. */
+@plugin "daisyui" {
+  themes: false;
+  exclude: rootcolor, scrollbar, rootscrolllock, rootscrollgutter;
+  logs: false;
+}
+@plugin "daisyui/theme" {
+  name: "netpass-clair";
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+  --color-base-100: #ffffff;
+  --color-base-200: #eef4f3;
+  --color-base-300: #d9e4e2;
+  --color-base-content: #10211f;
+  --color-primary: #0f766e;
+  --color-primary-content: #ffffff;
+  --color-secondary: #115e59;
+  --color-secondary-content: #ffffff;
+  --color-accent: #a34a08;
+  --color-accent-content: #ffffff;
+  --color-neutral: #10211f;
+  --color-neutral-content: #ffffff;
+  --color-info: #0369a1;
+  --color-info-content: #ffffff;
+  --color-success: #157a3c;
+  --color-success-content: #ffffff;
+  --color-warning: #a34a08;
+  --color-warning-content: #ffffff;
+  --color-error: #b91c1c;
+  --color-error-content: #ffffff;
+  --radius-selector: 1rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1.25rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+@plugin "daisyui/theme" {
+  name: "netpass-sombre";
+  default: false;
+  prefersdark: false;
+  color-scheme: dark;
+  --color-base-100: #172a27;
+  --color-base-200: #091211;
+  --color-base-300: #2b4541;
+  --color-base-content: #e9f4f2;
+  --color-primary: #2dd4bf;
+  --color-primary-content: #04302b;
+  --color-secondary: #5eead4;
+  --color-secondary-content: #04302b;
+  --color-accent: #fbbf24;
+  --color-accent-content: #2b1c02;
+  --color-neutral: #2b4541;
+  --color-neutral-content: #e9f4f2;
+  --color-info: #7dd3fc;
+  --color-info-content: #06283a;
+  --color-success: #86efac;
+  --color-success-content: #052e16;
+  --color-warning: #fbbf24;
+  --color-warning-content: #2b1c02;
+  --color-error: #fca5a5;
+  --color-error-content: #450a0a;
+  --radius-selector: 1rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1.25rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("./polices/plus-jakarta-sans.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
 
 @theme {
   --font-sans: "DM Sans", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
