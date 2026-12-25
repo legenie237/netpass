@@ -157,6 +157,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
     if (!n) return;
     const found = ops.find((o) => (o.prefixes || []).some((p) => n.startsWith(String(p).replace(/^237/, ''))));
     if (found) setOp(found.id);
+    else if (n.startsWith('64')) setOp('orange'); // la liste de Geny peut ne citer que 640
   }, [tel, ops, isReseller]);
 
   // Recharge : seuls les forfaits que Geny accepte sur ce code

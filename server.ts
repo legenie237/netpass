@@ -750,7 +750,7 @@ function matchesOperatorPrefix(phone9: string, op: 'mtn' | 'orange'): boolean {
   if (op === 'mtn') {
     return /^6(?:5[0-4]|7|8[0-4])/.test(phone9);
   }
-  return /^6(?:40|5[5-9]|8[5-9]|9)/.test(phone9);
+  return /^6(?:4|5[5-9]|8[5-9]|9)/.test(phone9); // toute la série 64x est à Orange
 }
 
 function hasLockedPaymentPhones(r: ResellerRecord | null | undefined): boolean {
@@ -832,7 +832,7 @@ function validateAndSanitizePaymentPhones(
       return {
         status: 400,
         code: 'invalid_operator_prefix',
-        error: `Le numéro ${n} ne correspond pas aux préfixes Orange Money (640, 655–659, 685–689, 69x).`,
+        error: `Le numéro ${n} ne correspond pas aux préfixes Orange Money (64x, 655–659, 685–689, 69x).`,
       };
     }
     normOrange = n;
