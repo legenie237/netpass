@@ -38,6 +38,35 @@ const norm9 = (v: string) => {
   return /^6\d{8}$/.test(d) ? d : '';
 };
 
+// 25/12 : la vente en attente est gardée sur ce téléphone. Si la page se recharge pendant que la personne valide
+// sur son téléphone (appli fermée, appel, code USSD), on reprend le suivi et le code s'affiche quand même.
+const CLE_ATTENTE = 'np_vente_en_cours';
+interface EnAttente {
+  ref: string;
+  login: string;
+  t: number;
+  recharge?: string;
+}
+function lireAttente(login: string): EnAttente | null {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(CLE_ATTENTE) || 'null');
+    return v && typeof v.ref === 'string' && v.login === login && Date.now() - v.t < 45 * 60_000 ? v : null;
+  } catch {
+    return null;
+  }
+}
+function garderAttente(v: EnAttente | null) {
+  try {
+    if (v) window.localStorage.setItem(CLE_ATTENTE, JSON.stringify(v));
+    else window.localStorage.removeItem(CLE_ATTENTE);
+  } catch {
+    // sans importance : la vente reste dans « Mes ventes »
+  }
+}
+const RATEE = ['failed', 'expired', 'refunded'];
+const nomOp = (o: string) => (o === 'orange' ? 'Orange Money' : 'MTN MoMo');
+const codeOp = (o: string) => (o === 'orange' ? '#150#' : '*126#');
+
 export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' }: { me: PortalMe; onPhonesSaved: () => void; recharger?: boolean; planInitial?: string }) {
   const [mode, setMode] = useState<Mode>(recharger ? 'recharge' : 'nouveau');
   const [code, setCode] = useState('');
@@ -58,6 +87,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
   const [otp, setOtp] = useState('');
   const [copie, setCopie] = useState(false);
   const poll = useRef<number | null>(null);
+  const verifier = useRef<(() => void) | null>(null);
   const isReseller = me.role === 'reseller';
   const locked = me.phones || null;
 
@@ -79,8 +109,35 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
   }
   useEffect(() => {
     charger();
+    let parti = false;
+    const garde = lireAttente(me.login || '');
+    if (garde) {
+      api<any>(`/api/shop/orders/${encodeURIComponent(garde.ref)}`)
+        .then((o) => {
+          if (parti || poll.current) return;
+          if (RATEE.includes(o.status)) return garderAttente(null);
+          if (garde.recharge) {
+            setMode('recharge');
+            setCode(garde.recharge);
+          }
+          setOrder(o);
+          setOp(o.customer?.operator === 'orange' ? 'orange' : 'mtn');
+          if (o.customer?.phone) setTel(o.customer.phone);
+          if (o.status === 'succeeded') return terminer();
+          setEtape(o.payment?.requires_otp ? 'otp' : 'attente');
+          if (!o.payment?.requires_otp) suivre(garde.ref, o.order_token);
+        })
+        .catch(() => undefined);
+    }
+    // Retour sur la page après la validation du paiement : on vérifie tout de suite
+    const retour = () => {
+      if (document.visibilityState === 'visible') verifier.current?.();
+    };
+    document.addEventListener('visibilitychange', retour);
     return () => {
-      if (poll.current) window.clearTimeout(poll.current);
+      parti = true;
+      document.removeEventListener('visibilitychange', retour);
+      arreter();
     };
   }, []);
 
@@ -120,25 +177,51 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
     try {
       setLookup(await api<Lookup>('/api/shop/codes/lookup', { body: { code: c } }));
     } catch (e: any) {
-      setErr(e.message || 'Code introuvable.');
+      setErr(String(e.message || 'Code introuvable.').replace(/application Geny/g, 'application de connexion'));
     } finally {
       setCherche(false);
     }
   }
   const gratuit = Boolean(plan && (plan.free || plan.price_fcfa === 0));
 
-  function suivre(ref: string, token: string, essai = 0) {
-    poll.current = window.setTimeout(async () => {
+  function arreter() {
+    if (poll.current) window.clearTimeout(poll.current);
+    poll.current = null;
+    verifier.current = null;
+  }
+  function terminer() {
+    arreter();
+    garderAttente(null);
+    setEtape('fini');
+  }
+  // Suivi du paiement. Un paiement refusé s'affiche tout de suite ; l'opérateur peut encore le confirmer en retard,
+  // donc on continue à regarder quelques minutes et le code s'affiche si le paiement passe finalement.
+  function suivre(ref: string, token: string, essai = 0, rates = 0) {
+    let lance = false;
+    const regarder = async () => {
+      if (lance) return;
+      lance = true;
+      if (poll.current) window.clearTimeout(poll.current);
+      const tour = poll.current;
+      let ratee = rates > 0;
       try {
         const o = await api<any>(`/api/shop/orders/${encodeURIComponent(ref)}`, { headers: { 'X-Order-Token': token } });
+        if (poll.current !== tour) return; // la personne est revenue en arrière
         setOrder((prev: any) => ({ ...prev, ...o, order_token: token }));
-        if (o.status === 'succeeded' && o.code) return setEtape('fini');
-        if (o.final && o.status !== 'succeeded') return setEtape('echec');
+        if (o.status === 'succeeded') return terminer();
+        ratee = RATEE.includes(o.status);
+        setEtape(ratee ? 'echec' : 'attente');
+        if (ratee) garderAttente(null);
+        if (ratee && o.final) return arreter();
       } catch {
-        // on réessaie
+        // coupure internet : on réessaie
+        if (poll.current !== tour) return;
       }
-      if (essai < 120) suivre(ref, token, essai + 1);
-    }, essai < 20 ? 3000 : 6000);
+      if (ratee ? rates < 12 : essai < 400) suivre(ref, token, essai + 1, ratee ? rates + 1 : 0);
+      else arreter();
+    };
+    verifier.current = regarder;
+    poll.current = window.setTimeout(regarder, rates ? 15_000 : essai < 20 ? 3000 : essai < 120 ? 6000 : 10_000);
   }
 
   async function payer() {
@@ -154,7 +237,8 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
       const o = await api<any>('/api/shop/orders', { body: { plan_id: plan.id, mode: 'direct', customer: { phone: n, operator: op || undefined }, ...(topup ? { topup_code: topup } : {}) } });
       setOrder(o);
       if (!isReseller && n) retenirNumero(n);
-      if (o.status === 'succeeded' && o.code) setEtape('fini');
+      garderAttente({ ref: o.order_ref, login: me.login || '', t: Date.now(), ...(topup ? { recharge: topup } : {}) });
+      if (o.status === 'succeeded') terminer();
       else if (o.payment?.requires_otp) setEtape('otp');
       else {
         setEtape('attente');
@@ -178,7 +262,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
     try {
       const o = await api<any>(`/api/shop/orders/${encodeURIComponent(order.order_ref)}/otp`, { body: { otp: otp.trim() }, headers: { 'X-Order-Token': order.order_token } });
       setOrder((p: any) => ({ ...p, ...o }));
-      if (o.status === 'succeeded' && o.code) setEtape('fini');
+      if (o.status === 'succeeded') terminer();
       else {
         setEtape('attente');
         suivre(order.order_ref, order.order_token);
@@ -191,7 +275,8 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
   }
 
   function recommencer() {
-    if (poll.current) window.clearTimeout(poll.current);
+    arreter();
+    garderAttente(null);
     setEtape('choix');
     setOrder(null);
     setOtp('');
@@ -216,7 +301,7 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
           </span>
           <h2 className="m-0 text-[20px] font-bold">{rechargeOk ? 'Code rechargé' : 'Paiement réussi'}</h2>
           <p className="m-0 text-slate-600">{order.plan_name || plan?.name}</p>
-          <div className="w-full font-mono text-[20px] tracking-wide bg-slate-100 rounded-xl px-3 py-3 break-all select-all">{order.code}</div>
+          <div className="w-full font-mono text-[20px] tracking-wide bg-slate-100 rounded-xl px-3 py-3 break-all select-all">{order.code || 'Votre code est dans « Mes ventes »'}</div>
           <div className="grid grid-cols-2 gap-2 w-full">
             <Button
               kind="secondary"
@@ -249,8 +334,12 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
                 <h2 className="m-0 text-[18px] font-bold">En attente du paiement</h2>
               </div>
               <p className="m-0 text-slate-600">
-                Validez le paiement de <b>{fcfa(order?.customer_price ?? plan?.price_fcfa)}</b> sur le téléphone {norm9(tel) ? <b>{norm9(tel)}</b> : null} ({op === 'orange' ? 'Orange Money' : 'MTN MoMo'}). Le code s’affiche ici tout seul.
+                Validez le paiement de <b>{fcfa(order?.customer_price ?? plan?.price_fcfa)}</b> sur le téléphone {norm9(tel) ? <b>{norm9(tel)}</b> : null} ({nomOp(op)}). Le code s’affiche ici tout seul.
               </p>
+              <p className="m-0 text-[14px] text-slate-600">
+                Rien ne s’affiche sur le téléphone ? Composez <b>{codeOp(op)}</b> et validez le paiement en attente. Vérifiez aussi que le solde suffit.
+              </p>
+              <p className="m-0 text-[13px] text-slate-500">Si vous quittez cette page après avoir payé, le code sera dans « Mes ventes ».</p>
               {order?.payment?.otp_instruction ? <Alert tone="teal">{order.payment.otp_instruction}</Alert> : null}
             </>
           ) : etape === 'otp' ? (
@@ -265,7 +354,16 @@ export function Vendre({ me, onPhonesSaved, recharger = false, planInitial = '' 
           ) : (
             <>
               <h2 className="m-0 text-[18px] font-bold text-red-700">Paiement non abouti</h2>
-              <p className="m-0 text-slate-600">{order?.failure?.message || err || 'Le paiement a été refusé ou a expiré. Aucun argent n’a été pris.'}</p>
+              <p className="m-0 text-slate-600">{order?.failure?.message || err || 'Le paiement a été refusé ou n’a pas été validé à temps.'}</p>
+              <ul className="m-0 pl-5 text-[14px] text-slate-600 flex flex-col gap-1">
+                <li>
+                  Vérifiez que le solde {nomOp(op)} couvre <b>{fcfa(order?.customer_price ?? plan?.price_fcfa)}</b> et les frais.
+                </li>
+                <li>
+                  Au prochain essai, validez vite avec votre code secret. Si rien ne s’affiche, composez <b>{codeOp(op)}</b>.
+                </li>
+                <li>Si l’argent est quand même parti, ne payez pas une deuxième fois : le code arrivera dans « Mes ventes » dès que l’opérateur confirme.</li>
+              </ul>
             </>
           )}
           {err && etape !== 'echec' ? <Alert>{err}</Alert> : null}
